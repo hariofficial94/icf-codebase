@@ -22,8 +22,6 @@
   .pf-kpi .d { font-size: 12px; margin-top: 3px; color: var(--text-3); }
   .pf-kpi .d .up { color: var(--teal); font-weight: 700; }
   .pf-kpi .d .down { color: var(--red); font-weight: 700; }
-  .pf-kpi .rk { display: inline-block; margin-top: 8px; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--grey-bg); color: var(--text-2); }
-  .pf-kpi .rk.top { background: rgba(109,184,81,0.16); color: var(--leaf); }
   .pf-chart { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px 10px; margin-bottom: 14px; position: relative; }
   .pf-chart h4, .pf-card h4 { margin: 0; font-size: 14px; font-weight: 600; }
   .pf-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-top: 4px; }
@@ -138,10 +136,6 @@
     var cls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
     return '<span class="' + cls + '">' + (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct) + '%</span> vs ' + (money ? inr(prev) : prev) + ' before';
   }
-  function rank(r, what) {
-    if (!r || r.of < 2) return '';
-    return '<span class="rk' + (r.rank === 1 ? ' top' : '') + '">' + (r.rank === 1 ? '★ ' : '') + '#' + r.rank + ' of ' + r.of + ' CREs ' + what + '</span>';
-  }
   // Working hours here = hours on working days (Sundays and holidays don't count; a working day is all 24 h) -- same clock as the reminders.
   function hrs(h) {
     if (h === null || h === undefined) return '–';
@@ -215,9 +209,9 @@
 
     var types = Object.keys(sa.types || {}).map(function (k) { return k + ' ' + sa.types[k]; }).join(' · ');
     var html = '<div class="pf-kpis">' +
-      '<div class="pf-kpi"><div class="l">Order value logged</div><div class="v">' + inr(sa.value) + '</div><div class="d">' + delta(sa.value, sa.prevValue, true) + '</div>' + rank(re.rankValue, 'by value') + '</div>' +
-      '<div class="pf-kpi"><div class="l">Orders logged</div><div class="v">' + sa.orders + '</div><div class="d">' + delta(sa.orders, sa.prevOrders) + '</div>' + rank(re.rankOrders, 'by orders') + '</div>' +
-      '<div class="pf-kpi"><div class="l">Money collected</div><div class="v">' + inr(co.collected) + '</div><div class="d">' + delta(co.collected, co.prevCollected, true) + '</div>' + rank(re.rankCollected, 'by collections') + '</div>' +
+      '<div class="pf-kpi"><div class="l">Order value logged</div><div class="v">' + inr(sa.value) + '</div><div class="d">' + delta(sa.value, sa.prevValue, true) + '</div></div>' +
+      '<div class="pf-kpi"><div class="l">Orders logged</div><div class="v">' + sa.orders + '</div><div class="d">' + delta(sa.orders, sa.prevOrders) + '</div></div>' +
+      '<div class="pf-kpi"><div class="l">Money collected</div><div class="v">' + inr(co.collected) + '</div><div class="d">' + delta(co.collected, co.prevCollected, true) + '</div></div>' +
       '<div class="pf-kpi"><div class="l">Orders dispatched</div><div class="v">' + fu.dispatched + '</div><div class="d">' + delta(fu.dispatched, fu.prevDispatched) + '</div></div>' +
       '</div>' + chartHtml(d) + '<div class="pf-grid">';
 

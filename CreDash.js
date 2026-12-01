@@ -26,9 +26,10 @@
  *                      delivery being marked, cancellations, returns
  *      Responsiveness  working-day hours from Ops' "ask CRE to collect payment"
  *                      to the CRE's first move (or the payment), days the
- *                      goods waited for money, overdue follow-ups, and the
- *                      CRE's rank among active CREs (rank only -- other CREs'
- *                      figures are never sent to the page)
+ *                      goods waited for money, and overdue follow-ups.
+ *                      No ranking against other CREs (removed 1 Dec 2026):
+ *                      each CRE sells different products, so the yardstick is
+ *                      their own previous period.
  *    Each headline also carries the previous period of the same length, for
  *    the up/down change. CREs always see themselves; an Admin can pick a CRE.
  *    Flipkart orders count in sales but not in collections (they settle
@@ -127,7 +128,7 @@ function getCrePerformance_(form) {
 
   // ---- orders ----
   var data = opsReadOrders_();
-  var ownerOf = {};          // trackerIdLower -> owner code (every order, for the log and ranks)
+  var ownerOf = {};          // trackerIdLower -> owner code (every order, for the Activity Log)
   var mine = [];             // this CRE's order rows
   data.rows.forEach(function (o) {
     var id = String(o.get('Tracker ID'));
@@ -229,7 +230,6 @@ function getCrePerformance_(form) {
   });
 
   // ---- Activity Log: collections + reaction to "ask CRE to collect payment" ----
-  var collectedBy = {};      // owner code -> amount in the period (for the rank)
   var collected = 0, payments = 0, prevCollected = 0;
   var holdStarts = {};       // trackerIdLower -> ms of Ops' latest "ask CRE" not yet answered
   var reactions = [];        // working hours to the first move, for asks made in the period
@@ -248,7 +248,6 @@ function getCrePerformance_(form) {
         var amt = m && !/No advance/.test(detail) ? Number(m[1].replace(/,/g, '')) || 0 : 0;
         if (amt && owner) {
           if (inP(ms)) {
-            collectedBy[owner] = (collectedBy[owner] || 0) + amt;
             if (owner === who) { collected += amt; payments++; addSeries(ms, 'collected', amt); }
           } else if (inPrev(ms) && owner === who) prevCollected += amt;
         }
@@ -264,22 +263,6 @@ function getCrePerformance_(form) {
   }
   // Asks in the period still unanswered count up to now, so ignoring one doesn't flatter the average.
   Object.keys(holdStarts).forEach(function (k) { if (inP(holdStarts[k])) reactions.push(opsWorkingHours_(holdStarts[k], nowMs)); });
-
-  // ---- ranks among active CREs (rank only; nobody else's numbers leave the server) ----
-  var valueBy = {}, ordersBy = {};
-  data.rows.forEach(function (o) {
-    if (isCancelledStatus_(String(o.get('Status') || ''))) return;
-    if (!inP(cdMs_(o.get('Date Logged')))) return;
-    var owner = ownerOf[String(o.get('Tracker ID')).toLowerCase()];
-    valueBy[owner] = (valueBy[owner] || 0) + (Number(o.get('Total Order Value')) || 0);
-    ordersBy[owner] = (ordersBy[owner] || 0) + 1;
-  });
-  function rankOf(map) {
-    var codes = creList.map(function (s) { return s.code; });
-    if (codes.indexOf(who) === -1) codes.push(who);
-    var mineV = map[who] || 0;
-    return { rank: 1 + codes.filter(function (c) { return (map[c] || 0) > mineV; }).length, of: codes.length };
-  }
 
   // ---- shape for the page ----
   function topN(obj, n, sortKey) {
@@ -328,8 +311,7 @@ function getCrePerformance_(form) {
       payAsks: reactions.length, reactAvgHours: reactAvg, reactWithinDay: withinDay,
       avgDaysWaitingForPay: resp.holdN ? resp.holdDaysSum / resp.holdN : null, payHoldOrders: resp.holdN,
       waitingForPayNow: snap.waitingForPayNow, oldestWaitDays: snap.oldestWaitDays,
-      followUpsOverdue: snap.followUpsOverdue,
-      rankValue: rankOf(valueBy), rankOrders: rankOf(ordersBy), rankCollected: rankOf(collectedBy)
+      followUpsOverdue: snap.followUpsOverdue
     }
   };
 }

@@ -15,7 +15,7 @@
 - **Sales:** orders and value logged, average order, order types, top products, top states.
 - **Collections:** money Accounts verified on the CRE's orders, orders fully paid off. Also, as of now: outstanding balance, how much of it is already dispatched, and follow-up dates that have passed.
 - **Fulfilment:** dispatched, delivered, days from dispatch to the delivery being marked, cancellations, returns, and delivery updates that are still due.
-- **Responsiveness:** how fast the CRE acts on Ops' "collect payment" asks, how long goods waited for payment, and the CRE's **rank among active CREs** (rank only; no one sees another CRE's figures).
+- **Responsiveness:** how fast the CRE acts on Ops' "collect payment" asks, and how long goods waited for payment. No ranking against other CREs, because each CRE sells different products.
 - An Admin opening the CRE page gets a CRE picker.
 
 ## Files
