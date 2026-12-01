@@ -4,51 +4,88 @@
   cre_beta.html). Pulled in after cre_beta's script; uses window.ICF_CRE.
   Server side: getCrePerformance in CreDash.gs. Loads only when the tab is
   opened (and again on the minute reload while it's on screen).
+
+  Every figure that belongs to a period is compared with an earlier window the
+  CRE picks: the period just before, or the same dates a week / a month /
+  90 days earlier. "Right now" figures carry no comparison.
+  Charts: order value vs money collected (running-total lines, daily lines or
+  daily bars), top products (bars), states (bars + pie).
+  Colours: the two series and the six state slots were run through the
+  dataviz palette validator for both themes.
 -->
 <style>
   .pf-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
-  .pf-presets { display: inline-flex; border: 1px solid var(--border-2); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
-  .pf-presets button { height: 32px; padding: 0 12px; border: none; border-right: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
-  .pf-presets button:last-child { border-right: none; }
-  .pf-presets button.on { background: var(--surface-3); color: var(--text); }
+  .pf-seg { display: inline-flex; border: 1px solid var(--border-2); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
+  .pf-seg button { height: 32px; padding: 0 12px; border: none; border-right: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .pf-seg button:last-child { border-right: none; }
+  .pf-seg button.on { background: var(--surface-3); color: var(--text); }
+  .pf-seg.sm button { height: 28px; padding: 0 10px; font-size: 12px; }
   .pf-custom { display: none; gap: 6px; align-items: center; }
   .pf-custom.show { display: inline-flex; }
   .pf-custom .inp { height: 32px; width: 150px; }
-  .pf-period { font-size: 12.5px; color: var(--text-2); margin-left: auto; }
+  .pf-cmp { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+  .pf-cmp select { height: 32px; }
+  .pf-period { font-size: 12.5px; color: var(--text-2); margin-left: auto; text-align: right; }
   .pf-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
   .pf-kpi { padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
   .pf-kpi .l { font-size: 12px; color: var(--text-2); font-weight: 600; }
   .pf-kpi .v { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
   .pf-kpi .d { font-size: 12px; margin-top: 3px; color: var(--text-3); }
-  .pf-kpi .d .up { color: var(--teal); font-weight: 700; }
-  .pf-kpi .d .down { color: var(--red); font-weight: 700; }
-  .pf-chart { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px 10px; margin-bottom: 14px; position: relative; }
-  .pf-chart h4, .pf-card h4 { margin: 0; font-size: 14px; font-weight: 600; }
-  .pf-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-top: 4px; }
+  .up { color: var(--teal); font-weight: 700; }
+  .down { color: var(--red); font-weight: 700; }
+  .pf-card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px; position: relative; min-width: 0; }
+  .pf-card h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .pf-card .sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+  .pf-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .pf-head .pf-seg { margin-left: auto; }
+  .pf-wide { margin-bottom: 14px; }
+  .pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .pf-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-top: 6px; flex-wrap: wrap; }
   .pf-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
-  .pf-svg { width: 100%; height: 210px; display: block; margin-top: 8px; }
+  .pf-legend i.ln { height: 3px; border-radius: 2px; vertical-align: 3px; width: 14px; }
+  .pf-svg { width: 100%; display: block; margin-top: 8px; overflow: visible; }
   .pf-svg text { fill: var(--text-3); font-size: 10.5px; }
   .pf-svg .grid { stroke: var(--border); stroke-width: 1; }
-  .pf-svg .hit { fill: transparent; cursor: default; }
-  .pf-svg .hit:hover { fill: var(--surface-2); }
-  .pf-tip { position: absolute; pointer-events: none; display: none; background: var(--surface-3); border: 1px solid var(--border-2); border-radius: 7px; padding: 7px 10px; font-size: 12px; box-shadow: var(--pop-shadow); white-space: nowrap; z-index: 5; }
-  .pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .pf-card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px; }
-  .pf-card .sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
-  .pf-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; margin-top: 12px; font-size: 13px; }
+  .pf-svg .hit { fill: transparent; }
+  .pf-svg .xhair { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 3 3; }
+  .pf-tip { position: absolute; pointer-events: none; display: none; background: var(--surface-3); border: 1px solid var(--border-2); border-radius: 7px; padding: 7px 10px; font-size: 12px; box-shadow: var(--pop-shadow); white-space: nowrap; z-index: 5; line-height: 1.5; }
+  .pf-tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  /* key-value lists with an optional comparison column */
+  .pf-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px 12px; margin-top: 12px; font-size: 13px; align-items: baseline; }
   .pf-kv .k { color: var(--text-2); }
   .pf-kv .v { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .pf-kv .c { font-size: 11.5px; text-align: right; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 92px; }
   .pf-kv .v.red { color: var(--red); }
   .pf-kv .v.amber { color: var(--amber); }
-  .pf-kv .sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 3px 0; }
-  .pf-kv .h { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 600; margin-top: 4px; }
-  .pf-list { margin-top: 6px; font-size: 12.5px; }
-  .pf-list .r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 4px 0; }
-  .pf-list .r .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pf-list .r .m { color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .pf-kv .h { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 600; margin-top: 6px; display: flex; justify-content: space-between; }
   .pf-note { font-size: 11.5px; color: var(--text-3); margin-top: 12px; }
+  /* horizontal bar lists (products, states) */
+  .pf-bars { margin-top: 12px; display: flex; flex-direction: column; gap: 9px; }
+  .pf-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; font-size: 12.5px; cursor: default; border-radius: 6px; padding: 2px 4px; margin: 0 -4px; }
+  .pf-bar.hl { background: var(--surface-2); }
+  .pf-bar .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pf-bar .n i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: 0; }
+  .pf-bar .m { color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .pf-bar .m .c { font-size: 11.5px; margin-left: 6px; }
+  .pf-bar .track { grid-column: 1 / -1; height: 8px; }
+  .pf-bar .fill { height: 8px; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .pf-states { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .pf-pie { position: relative; width: 170px; margin-top: 14px; }
+  .pf-pie svg { width: 170px; height: 170px; display: block; }
+  .pf-pie .ctr { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+  .pf-pie .ctr b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .pf-pie .ctr span { font-size: 11px; color: var(--text-3); }
+  .pf-pie path { cursor: default; transition: opacity .12s; }
+  .pf-pie.hov path { opacity: .35; }
+  .pf-pie.hov path.on { opacity: 1; }
+  .pf-empty { font-size: 12.5px; color: var(--text-3); margin-top: 12px; }
   @media (max-width: 1000px) { .pf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pf-grid { grid-template-columns: 1fr; } }
-  @media (max-width: 760px) { .pa-row { grid-template-columns: 1fr; } .pf-period { margin-left: 0; width: 100%; } }
+  @media (max-width: 760px) {
+    .pa-row { grid-template-columns: 1fr; }
+    .pf-period { margin-left: 0; width: 100%; text-align: left; }
+    .pf-states { grid-template-columns: 1fr; } .pf-pie { margin: 10px auto 0; }
+    .pf-kv .c { min-width: 0; }
+  }
 </style>
 <script>
 (function () {
@@ -59,42 +96,53 @@
   var view = $('view-perf');
   if (!view) return;
 
-  var S1 = { dark: '#5aa83f', light: '#3f8f3a' }, S2 = { dark: '#4f8fe6', light: '#2a64c8' }; // validated pair (dataviz validator, both modes)
-  function themeCol(c) { return document.documentElement.getAttribute('data-theme') === 'light' ? c.light : c.dark; }
+  // Validated with the dataviz palette validator (both themes).
+  var S1 = { dark: '#5aa83f', light: '#3f8f3a' }, S2 = { dark: '#4f8fe6', light: '#2a64c8' };
+  var CAT = { dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'],
+              light: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'] };
+  var OTHER = { dark: '#5c5f66', light: '#a3a7ad' };
+  function light() { return document.documentElement.getAttribute('data-theme') === 'light'; }
+  function col(c) { return light() ? c.light : c.dark; }
+
+  var PRESETS = [['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'], ['30', 'Last 30 days'],
+                 ['90', 'Last 90 days'], ['quarter', 'This quarter'], ['fy', 'This financial year'], ['custom', 'Custom']];
+  // The comparison each preset starts with; the CRE can change it.
+  var AUTO_CMP = { week: 'week', month: 'month', lastmonth: 'month', '30': 'prior', '90': 'prior', quarter: 'prior', fy: 'prior', custom: 'prior' };
 
   view.innerHTML =
     '<div class="page-head"><div><h1 class="page-title">My performance</h1>' +
-      '<div class="page-sub" id="pfSub">What you achieved in the period you pick.</div></div></div>' +
+      '<div class="page-sub" id="pfSub">What you achieved in the period you pick, against an earlier period.</div></div></div>' +
     '<div class="pf-controls">' +
       '<select class="inp tb-select" id="pfCre" style="display:none;" title="CRE"></select>' +
-      '<div class="pf-presets" id="pfPresets">' +
-        '<button type="button" data-p="month" class="on">This month</button><button type="button" data-p="lastmonth">Last month</button>' +
-        '<button type="button" data-p="30">Last 30 days</button><button type="button" data-p="quarter">This quarter</button>' +
-        '<button type="button" data-p="fy">This financial year</button><button type="button" data-p="custom">Custom</button></div>' +
+      '<div class="pf-seg" id="pfPresets">' + PRESETS.map(function (p) { return '<button type="button" data-p="' + p[0] + '">' + p[1] + '</button>'; }).join('') + '</div>' +
       '<div class="pf-custom" id="pfCustom"><input class="inp" type="date" id="pfFrom"><span class="faint">to</span><input class="inp" type="date" id="pfTo">' +
         '<button class="btn sm" type="button" id="pfGo">Show</button></div>' +
+      '<label class="pf-cmp">Compare with <select class="inp tb-select" id="pfCmp">' +
+        '<option value="prior">The days just before</option><option value="week">Same dates last week</option>' +
+        '<option value="month">Same dates last month</option><option value="d90">Same dates 90 days earlier</option></select></label>' +
       '<span class="pf-period" id="pfPeriod"></span></div>' +
     '<div id="pfOut"><div class="loading">Loading your figures…</div></div>';
 
-  var preset = 'month', loaded = false, last = null, reqSeq = 0;
-  try { preset = localStorage.getItem('icf_cre_perf_preset') || 'month'; } catch (e) {}
-  if (preset === 'custom') preset = 'month';
+  var preset = 'month', cmp = null, loaded = false, last = null, reqSeq = 0, chartMode = 'cum';
+  try { preset = localStorage.getItem('icf_cre_perf_preset') || 'month'; chartMode = localStorage.getItem('icf_cre_perf_chart') || 'cum'; } catch (e) {}
+  if (preset === 'custom' || !AUTO_CMP[preset]) preset = 'month';
 
   function ymd(d) { var x = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return x.toISOString().slice(0, 10); }
   function rangeFor(p) {
-    var now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    var now = new Date(), y = now.getFullYear(), m = now.getMonth(), dd = now.getDate();
+    if (p === 'week') return [ymd(new Date(y, m, dd - ((now.getDay() + 6) % 7))), ymd(now)]; // Monday to today
     if (p === 'lastmonth') return [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))];
-    if (p === '30') return [ymd(new Date(y, m, now.getDate() - 29)), ymd(now)];
-    if (p === 'quarter') { // Indian financial quarters: Apr-Jun, Jul-Sep, Oct-Dec, Jan-Mar
-      var qs = Math.floor(m / 3) * 3; return [ymd(new Date(y, qs, 1)), ymd(now)];
-    }
+    if (p === '30') return [ymd(new Date(y, m, dd - 29)), ymd(now)];
+    if (p === '90') return [ymd(new Date(y, m, dd - 89)), ymd(now)];
+    if (p === 'quarter') return [ymd(new Date(y, Math.floor(m / 3) * 3, 1)), ymd(now)]; // Apr-Jun, Jul-Sep, Oct-Dec, Jan-Mar
     if (p === 'fy') return [ymd(new Date(m >= 3 ? y : y - 1, 3, 1)), ymd(now)];
     return [ymd(new Date(y, m, 1)), ymd(now)];
   }
+  function paintPresets() { C.each($('pfPresets').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-p') === preset); }); }
   function setPreset(p) {
-    preset = p;
+    preset = p; cmp = AUTO_CMP[p]; $('pfCmp').value = cmp;
     try { if (p !== 'custom') localStorage.setItem('icf_cre_perf_preset', p); } catch (e) {}
-    C.each($('pfPresets').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-p') === p); });
+    paintPresets();
     $('pfCustom').classList.toggle('show', p === 'custom');
     if (p === 'custom') {
       if (!$('pfFrom').value) { var r = rangeFor('month'); $('pfFrom').value = r[0]; $('pfTo').value = r[1]; }
@@ -105,7 +153,8 @@
   C.each($('pfPresets').querySelectorAll('button'), function (b) { b.addEventListener('click', function () { setPreset(b.getAttribute('data-p')); }); });
   $('pfGo').addEventListener('click', load);
   $('pfCre').addEventListener('change', load);
-  C.each($('pfPresets').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-p') === preset); });
+  $('pfCmp').addEventListener('change', function () { cmp = $('pfCmp').value; load(); });
+  paintPresets(); cmp = AUTO_CMP[preset]; $('pfCmp').value = cmp;
 
   function load() {
     var r = preset === 'custom' ? [$('pfFrom').value, $('pfTo').value] : rangeFor(preset);
@@ -116,27 +165,22 @@
     authRun()
       .withSuccessHandler(function (d) { if (seq !== reqSeq) return; loaded = true; last = d; $('pfOut').style.opacity = ''; render(d); })
       .withFailureHandler(function (e) { if (seq !== reqSeq) return; $('pfOut').style.opacity = ''; $('pfOut').innerHTML = '<div class="err show">' + esc(C.errText(e)) + '</div>'; })
-      .getCrePerformance({ from: r[0], to: r[1], staffCode: $('pfCre').value || '' });
+      .getCrePerformance({ from: r[0], to: r[1], compare: cmp, staffCode: $('pfCre').value || '' });
   }
 
   // ---- formatting ----
   function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
   function inrShort(n) {
     n = Number(n) || 0;
-    if (n >= 1e7) return '₹' + (n / 1e7).toFixed(n >= 1e8 ? 0 : 1) + ' Cr';
-    if (n >= 1e5) return '₹' + (n / 1e5).toFixed(n >= 1e6 ? 0 : 1) + ' L';
+    if (n >= 1e7) return '₹' + (n / 1e7).toFixed(n >= 1e8 ? 0 : 1).replace(/\.0$/, '') + ' Cr';
+    if (n >= 1e5) return '₹' + (n / 1e5).toFixed(n >= 1e6 ? 0 : 1).replace(/\.0$/, '') + ' L';
     if (n >= 1e3) return '₹' + Math.round(n / 1e3) + 'k';
     return '₹' + Math.round(n);
   }
-  function fmtDate(s) { var p = String(s || '').split('-'); var M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return p.length === 3 ? Number(p[2]) + ' ' + M[Number(p[1]) - 1] + ' ' + p[0] : s; }
-  function delta(cur, prev, money) {
-    if (!prev && !cur) return '<span>Same as the previous period (none)</span>';
-    if (!prev) return '<span class="up">New</span> · nothing in the previous period';
-    var pct = Math.round((cur - prev) / prev * 100);
-    var cls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
-    return '<span class="' + cls + '">' + (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct) + '%</span> vs ' + (money ? inr(prev) : prev) + ' before';
-  }
-  // Working hours here = hours on working days (Sundays and holidays don't count; a working day is all 24 h) -- same clock as the reminders.
+  var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function fmtDate(s, noYear) { var p = String(s || '').split('-'); return p.length === 3 ? Number(p[2]) + ' ' + MON[Number(p[1]) - 1] + (noYear ? '' : ' ' + p[0]) : s; }
+  function fmtRange(a, b) { return fmtDate(a, a.slice(0, 4) === b.slice(0, 4)) + ' – ' + fmtDate(b); }
+  // Working hours = hours on working days (Sundays and holidays don't count; a working day is all 24 h) -- same clock as the reminders.
   function hrs(h) {
     if (h === null || h === undefined) return '–';
     if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min';
@@ -144,124 +188,263 @@
     var d = Math.round(h / 24 * 10) / 10;
     return d + ' working day' + (d === 1 ? '' : 's');
   }
-  function days(d) { return d === null || d === undefined ? '–' : (Math.round(d * 10) / 10) + ' day' + (Math.round(d * 10) / 10 === 1 ? '' : 's'); }
-  function kv(k, v, cls) { return '<div class="k">' + esc(k) + '</div><div class="v' + (cls ? ' ' + cls : '') + '">' + v + '</div>'; }
+  function days(d) { if (d === null || d === undefined) return '–'; var r = Math.round(d * 10) / 10; return r + ' day' + (r === 1 ? '' : 's'); }
+  function num(n) { return String(n); }
+  var F = { inr: inr, num: num, hrs: hrs, days: days };
 
-  // ---- chart: order value logged vs money collected, per day / week ----
-  function chartHtml(d) {
-    var s = d.series || [];
-    if (!s.length) return '';
-    var W = Math.max(320, Math.round((view.clientWidth || 900) - 34)), H = 210, padL = 52, padB = 24, padT = 8, plotH = H - padB - padT, plotW = W - padL - 6;
-    var max = 0; s.forEach(function (x) { max = Math.max(max, x.logged, x.collected); });
-    if (!max) return '<div class="pf-chart"><h4>Order value logged vs money collected</h4><div class="pf-note">Nothing logged or collected in this period yet.</div></div>';
-    var step = Math.pow(10, Math.floor(Math.log10(max))), nice = Math.ceil(max / step) * step;
-    if (nice / step > 5) step *= 2;
-    var ticks = []; for (var t = 0; t <= nice + 1e-9; t += step) ticks.push(t);
-    var slot = plotW / s.length, bw = Math.max(2, Math.min(18, (slot - 4) / 2 - 1));
-    var c1 = themeCol(S1), c2 = themeCol(S2);
-    function y(v) { return padT + plotH - (v / nice) * plotH; }
-    function bar(x, v, col) {
-      if (!v) return '';
-      var top = y(v), h = padT + plotH - top, r = Math.min(4, bw / 2, h);
-      // rounded at the data end only, flat on the baseline
-      return '<path fill="' + col + '" d="M' + x + ',' + (padT + plotH) + 'V' + (top + r) + 'Q' + x + ',' + top + ' ' + (x + r) + ',' + top +
-        'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + top + ' ' + (x + bw) + ',' + (top + r) + 'V' + (padT + plotH) + 'Z"/>';
+  // Change against the comparison window. lowerBetter flips the colour (time taken, cancellations, returns).
+  function chg(cur, prev, opt) {
+    opt = opt || {};
+    if (cur === null || cur === undefined || prev === null || prev === undefined) {
+      if ((cur === null || cur === undefined) && (prev === null || prev === undefined)) return '<span>–</span>';
+      return '<span>was ' + (prev === null || prev === undefined ? 'none' : (opt.fmt || num)(prev)) + '</span>';
     }
-    var labelEvery = Math.ceil(s.length / Math.max(3, Math.floor(plotW / 70)));
-    var svg = '<svg class="pf-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Order value logged and money collected per ' + (d.seriesByWeek ? 'week' : 'day') + '">';
-    ticks.forEach(function (t) { svg += '<line class="grid" x1="' + padL + '" x2="' + W + '" y1="' + y(t) + '" y2="' + y(t) + '"/><text x="' + (padL - 6) + '" y="' + (y(t) + 3.5) + '" text-anchor="end">' + inrShort(t) + '</text>'; });
-    s.forEach(function (x, i) {
-      var x0 = padL + i * slot, mid = x0 + slot / 2;
-      svg += '<rect class="hit" data-i="' + i + '" x="' + x0 + '" y="' + padT + '" width="' + slot + '" height="' + plotH + '"/>';
-      svg += bar(mid - bw - 1, x.logged, c1) + bar(mid + 1, x.collected, c2);
-      if (i % labelEvery === 0) svg += '<text x="' + mid + '" y="' + (H - 7) + '" text-anchor="middle">' + esc(x.label) + '</text>';
-    });
-    svg += '</svg>';
-    return '<div class="pf-chart" id="pfChart"><h4>Order value logged vs money collected</h4>' +
-      '<div class="pf-legend"><span><i style="background:' + c1 + '"></i>Order value logged</span><span><i style="background:' + c2 + '"></i>Money collected (verified by Accounts)</span>' +
-      '<span class="faint">per ' + (d.seriesByWeek ? 'week' : 'day') + '</span></div>' + svg + '<div class="pf-tip" id="pfTip"></div></div>';
+    if (!prev && !cur) return '<span>same (none)</span>';
+    if (!prev) return '<span class="' + (opt.lowerBetter ? 'down' : 'up') + '">new</span><span> · was 0</span>';
+    var pct = Math.round((cur - prev) / prev * 100);
+    var good = opt.lowerBetter ? pct < 0 : pct > 0;
+    var cls = pct === 0 ? '' : good ? 'up' : 'down';
+    return '<span class="' + cls + '">' + (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct) + '%</span>' +
+           (opt.short ? '' : '<span> · was ' + (opt.fmt || num)(prev) + '</span>');
   }
-  function wireChart(d) {
-    var box = $('pfChart'); if (!box) return;
-    var tip = $('pfTip');
+  function kv(k, v, cls, cmpHtml) {
+    return '<div class="k">' + esc(k) + '</div><div class="v' + (cls ? ' ' + cls : '') + '">' + v + '</div><div class="c">' + (cmpHtml || '') + '</div>';
+  }
+  // A period measure: label, current, previous, formatter, lowerBetter
+  function kvp(k, c, p, fmtName, lowerBetter) {
+    var f = F[fmtName || 'num'];
+    return kv(k, c === null || c === undefined ? '–' : f(c), '', chg(c, p, { fmt: f, lowerBetter: lowerBetter }));
+  }
+
+  // ---- chart: order value logged vs money collected ----
+  function lineChartHtml(d) {
+    var s = d.series || [];
+    var modeSeg = '<div class="pf-seg sm" id="pfChartMode">' +
+      [['cum', 'Running total'], ['line', 'Daily · line'], ['bar', 'Daily · bars']].map(function (m) {
+        return '<button type="button" data-m="' + m[0] + '" class="' + (chartMode === m[0] ? 'on' : '') + '">' + (d.seriesByWeek && m[0] !== 'cum' ? m[1].replace('Daily', 'Weekly') : m[1]) + '</button>'; }).join('') + '</div>';
+    var head = '<div class="pf-head"><div><h4>Order value logged vs money collected</h4>' +
+      '<div class="sub">' + (chartMode === 'cum' ? 'Adding up through the period' : 'Per ' + (d.seriesByWeek ? 'week' : 'day')) + '</div></div>' + modeSeg + '</div>';
+    var c1 = col(S1), c2 = col(S2);
+    var legend = '<div class="pf-legend"><span><i class="' + (chartMode === 'bar' ? '' : 'ln') + '" style="background:' + c1 + '"></i>Order value logged</span>' +
+      '<span><i class="' + (chartMode === 'bar' ? '' : 'ln') + '" style="background:' + c2 + '"></i>Money collected (verified by Accounts)</span></div>';
+    var vals = s.map(function (x) { return { label: x.label, a: x.logged, b: x.collected }; });
+    if (chartMode === 'cum') { var ra = 0, rb = 0; vals = vals.map(function (x) { ra += x.a; rb += x.b; return { label: x.label, a: ra, b: rb, da: x.a, db: x.b }; }); }
+    var max = 0; vals.forEach(function (x) { max = Math.max(max, x.a, x.b); });
+    if (!s.length || !max) return '<div class="pf-card pf-wide">' + head + '<div class="pf-empty">Nothing logged or collected in this period yet.</div></div>';
+
+    var W = Math.max(320, Math.round((view.clientWidth || 900) - 34)), H = 230, padL = 54, padR = 12, padB = 24, padT = 10;
+    var plotH = H - padB - padT, plotW = W - padL - padR;
+    var step = Math.pow(10, Math.floor(Math.log10(max))), nice = Math.ceil(max / step) * step;
+    if (nice / step > 5) { step *= 2; nice = Math.ceil(max / step) * step; } // keep the top line on a labelled tick
+    var ticks = []; for (var t = 0; t <= nice + 1e-9; t += step) ticks.push(t);
+    function y(v) { return padT + plotH - (v / nice) * plotH; }
+    var slot = plotW / vals.length;
+    function xMid(i) { return padL + slot * i + slot / 2; }
+    var svg = '<svg class="pf-svg" id="pfLineSvg" viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Order value logged and money collected">';
+    ticks.forEach(function (t) { svg += '<line class="grid" x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y(t) + '" y2="' + y(t) + '"/><text x="' + (padL - 6) + '" y="' + (y(t) + 3.5) + '" text-anchor="end">' + inrShort(t) + '</text>'; });
+    var labelEvery = Math.ceil(vals.length / Math.max(3, Math.floor(plotW / 70)));
+    vals.forEach(function (x, i) { if (i % labelEvery === 0) svg += '<text x="' + xMid(i) + '" y="' + (H - 7) + '" text-anchor="middle">' + esc(x.label) + '</text>'; });
+    if (chartMode === 'bar') {
+      var bw = Math.max(2, Math.min(18, (slot - 4) / 2 - 1));
+      var bar = function (x0, v, c) {
+        if (!v) return '';
+        var top = y(v), h = padT + plotH - top, r = Math.min(4, bw / 2, h);
+        return '<path fill="' + c + '" d="M' + x0 + ',' + (padT + plotH) + 'V' + (top + r) + 'Q' + x0 + ',' + top + ' ' + (x0 + r) + ',' + top +
+          'H' + (x0 + bw - r) + 'Q' + (x0 + bw) + ',' + top + ' ' + (x0 + bw) + ',' + (top + r) + 'V' + (padT + plotH) + 'Z"/>';
+      };
+      vals.forEach(function (x, i) { svg += bar(xMid(i) - bw - 1, x.a, c1) + bar(xMid(i) + 1, x.b, c2); });
+    } else {
+      var path = function (key) { return vals.map(function (x, i) { return (i ? 'L' : 'M') + xMid(i).toFixed(1) + ',' + y(x[key]).toFixed(1); }).join(''); };
+      svg += '<path d="' + path('a') + '" fill="none" stroke="' + c1 + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      svg += '<path d="' + path('b') + '" fill="none" stroke="' + c2 + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      if (vals.length === 1) svg += '<circle cx="' + xMid(0) + '" cy="' + y(vals[0].a) + '" r="4" fill="' + c1 + '"/><circle cx="' + xMid(0) + '" cy="' + y(vals[0].b) + '" r="4" fill="' + c2 + '"/>';
+      // end-of-line labels for the running total
+      if (chartMode === 'cum') {
+        var lx = vals[vals.length - 1], ya = y(lx.a), yb = y(lx.b);
+        if (Math.abs(ya - yb) < 13) { if (ya <= yb) { ya -= 7; yb += 7; } else { ya += 7; yb -= 7; } }
+        svg += '<text x="' + (W - padR) + '" y="' + (ya - 6) + '" text-anchor="end" style="fill:var(--text);font-weight:600;">' + inrShort(lx.a) + '</text>';
+        svg += '<text x="' + (W - padR) + '" y="' + (yb - 6) + '" text-anchor="end" style="fill:var(--text);font-weight:600;">' + inrShort(lx.b) + '</text>';
+      }
+    }
+    svg += '<line class="xhair" id="pfXhair" x1="0" x2="0" y1="' + padT + '" y2="' + (padT + plotH) + '" style="display:none"/>' +
+      '<circle id="pfDotA" r="4.5" fill="' + c1 + '" stroke="var(--surface)" stroke-width="2" style="display:none"/>' +
+      '<circle id="pfDotB" r="4.5" fill="' + c2 + '" stroke="var(--surface)" stroke-width="2" style="display:none"/>';
+    vals.forEach(function (x, i) { svg += '<rect class="hit" data-i="' + i + '" x="' + (padL + slot * i) + '" y="' + padT + '" width="' + slot + '" height="' + plotH + '"/>'; });
+    svg += '</svg>';
+    lineChartHtml.ctx = { vals: vals, xMid: xMid, y: y, c1: c1, c2: c2 };
+    return '<div class="pf-card pf-wide" id="pfChart">' + head + legend + svg + '<div class="pf-tip" id="pfTip"></div></div>';
+  }
+  function wireLineChart() {
+    var seg = $('pfChartMode');
+    if (seg) C.each(seg.querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () {
+        chartMode = b.getAttribute('data-m');
+        try { localStorage.setItem('icf_cre_perf_chart', chartMode); } catch (e) {}
+        var box = $('pfChart'); if (box && last) { box.outerHTML = lineChartHtml(last); wireLineChart(); }
+      });
+    });
+    var box = $('pfChart'), cx = lineChartHtml.ctx; if (!box || !cx || !$('pfLineSvg')) return;
+    var tip = $('pfTip'), xh = $('pfXhair'), da = $('pfDotA'), db = $('pfDotB');
     C.each(box.querySelectorAll('.hit'), function (h) {
       h.addEventListener('mousemove', function (e) {
-        var x = d.series[Number(h.getAttribute('data-i'))];
-        tip.innerHTML = '<b>' + esc(x.label) + '</b><br>Logged ' + inr(x.logged) + '<br>Collected ' + inr(x.collected);
+        var i = Number(h.getAttribute('data-i')), x = cx.vals[i], mx = cx.xMid(i);
+        if (chartMode !== 'bar') {
+          xh.setAttribute('x1', mx); xh.setAttribute('x2', mx); xh.style.display = '';
+          da.setAttribute('cx', mx); da.setAttribute('cy', cx.y(x.a)); da.style.display = '';
+          db.setAttribute('cx', mx); db.setAttribute('cy', cx.y(x.b)); db.style.display = '';
+        }
+        tip.innerHTML = '<b>' + esc(x.label) + '</b>' +
+          '<br><i style="background:' + cx.c1 + '"></i>Logged ' + inr(x.a) + (chartMode === 'cum' ? ' <span class="faint">(+' + inr(x.da) + ')</span>' : '') +
+          '<br><i style="background:' + cx.c2 + '"></i>Collected ' + inr(x.b) + (chartMode === 'cum' ? ' <span class="faint">(+' + inr(x.db) + ')</span>' : '');
         var r = box.getBoundingClientRect();
         tip.style.display = 'block';
-        var left = e.clientX - r.left + 12; if (left + tip.offsetWidth > r.width) left = e.clientX - r.left - tip.offsetWidth - 12;
-        tip.style.left = left + 'px'; tip.style.top = (e.clientY - r.top - 10) + 'px';
+        var left = e.clientX - r.left + 14; if (left + tip.offsetWidth > r.width - 4) left = e.clientX - r.left - tip.offsetWidth - 14;
+        tip.style.left = left + 'px'; tip.style.top = Math.max(4, e.clientY - r.top - tip.offsetHeight - 8) + 'px';
       });
-      h.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+      h.addEventListener('mouseleave', function () { tip.style.display = 'none'; xh.style.display = 'none'; da.style.display = 'none'; db.style.display = 'none'; });
+    });
+  }
+
+  // ---- top products: one bar per product, units ----
+  function productsHtml(d) {
+    var list = d.products || [];
+    var head = '<h4>Top products</h4><div class="sub">Units on the orders you logged · change against ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '</div>';
+    if (!list.length) return '<div class="pf-card">' + head + '<div class="pf-empty">No products logged in this period.</div></div>';
+    var max = Math.max.apply(null, list.map(function (p) { return p.qty; })) || 1, c = col(S1);
+    return '<div class="pf-card">' + head + '<div class="pf-bars">' + list.map(function (p) {
+      return '<div class="pf-bar" title="' + esc(p.name + ': ' + p.qty + ' units now, ' + p.prevQty + ' before') + '">' +
+        '<span class="n">' + esc(p.name) + '</span>' +
+        '<span class="m">' + p.qty + ' unit' + (p.qty === 1 ? '' : 's') + ' · ' + p.orders + ' order' + (p.orders === 1 ? '' : 's') +
+          '<span class="c">' + chg(p.qty, p.prevQty, { short: true }) + '</span></span>' +
+        '<div class="track"><div class="fill" style="width:' + (p.qty / max * 100).toFixed(1) + '%;background:' + c + ';"></div></div></div>';
+    }).join('') + '</div></div>';
+  }
+
+  // ---- states: pie (top 6 + Other) beside ranked bars ----
+  function statesHtml(d) {
+    var all = d.states || [];
+    var head = '<h4>States</h4><div class="sub">Order value you logged, by delivery state · change against ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '</div>';
+    if (!all.length) return '<div class="pf-card">' + head + '<div class="pf-empty">No orders logged in this period.</div></div>';
+    var total = all.reduce(function (s, x) { return s + x.value; }, 0) || 1;
+    var cats = col(CAT), other = col(OTHER);
+    var top = all.slice(0, 6).map(function (x, i) { return { name: x.name, value: x.value, orders: x.orders, prevValue: x.prevValue, color: cats[i] }; });
+    if (all.length > 6) {
+      var rest = all.slice(6);
+      top.push({ name: 'Other (' + rest.length + ' state' + (rest.length === 1 ? '' : 's') + ')', value: rest.reduce(function (s, x) { return s + x.value; }, 0),
+        orders: rest.reduce(function (s, x) { return s + x.orders; }, 0), prevValue: rest.reduce(function (s, x) { return s + x.prevValue; }, 0), color: other,
+        title: rest.map(function (x) { return x.name; }).join(', ') });
+    }
+    // donut, 2px surface gaps between slices
+    var R = 80, r0 = 50, cx = 85, cy = 85, a0 = -Math.PI / 2, paths = '';
+    function pt(rad, a) { return (cx + rad * Math.cos(a)).toFixed(2) + ',' + (cy + rad * Math.sin(a)).toFixed(2); }
+    top.forEach(function (s, i) {
+      var frac = s.value / total, a1 = a0 + frac * 2 * Math.PI;
+      if (frac >= 0.9999) {
+        paths += '<path data-i="' + i + '" fill="' + s.color + '" fill-rule="evenodd" d="M' + pt(R, 0) + 'A' + R + ',' + R + ' 0 1 1 ' + pt(R, Math.PI) + 'A' + R + ',' + R + ' 0 1 1 ' + pt(R, 0) +
+          'M' + pt(r0, 0) + 'A' + r0 + ',' + r0 + ' 0 1 0 ' + pt(r0, Math.PI) + 'A' + r0 + ',' + r0 + ' 0 1 0 ' + pt(r0, 0) + 'Z"/>';
+      } else if (frac > 0) {
+        var large = a1 - a0 > Math.PI ? 1 : 0;
+        paths += '<path data-i="' + i + '" fill="' + s.color + '" stroke="var(--surface)" stroke-width="2" stroke-linejoin="round" d="M' + pt(R, a0) + 'A' + R + ',' + R + ' 0 ' + large + ' 1 ' + pt(R, a1) +
+          'L' + pt(r0, a1) + 'A' + r0 + ',' + r0 + ' 0 ' + large + ' 0 ' + pt(r0, a0) + 'Z"/>';
+      }
+      a0 = a1;
+    });
+    var max = Math.max.apply(null, top.map(function (s) { return s.value; })) || 1;
+    var bars = top.map(function (s, i) {
+      var share = Math.round(s.value / total * 100);
+      return '<div class="pf-bar" data-i="' + i + '" title="' + esc((s.title ? s.title + ' – ' : '') + inr(s.value) + ' now, ' + inr(s.prevValue) + ' before') + '">' +
+        '<span class="n"><i style="background:' + s.color + '"></i>' + esc(s.name) + '</span>' +
+        '<span class="m">' + inr(s.value) + ' · ' + share + '% · ' + s.orders + ' order' + (s.orders === 1 ? '' : 's') +
+          '<span class="c">' + chg(s.value, s.prevValue, { short: true }) + '</span></span>' +
+        '<div class="track"><div class="fill" style="width:' + (s.value / max * 100).toFixed(1) + '%;background:' + s.color + ';"></div></div></div>';
+    }).join('');
+    statesHtml.top = top; statesHtml.total = total;
+    return '<div class="pf-card" id="pfStates">' + head + '<div class="pf-states">' +
+      '<div class="pf-pie" id="pfPie"><svg viewBox="0 0 170 170" role="img" aria-label="Share of order value by state">' + paths + '</svg>' +
+        '<div class="ctr" id="pfPieCtr"><b>' + inrShort(total) + '</b><span>' + all.length + ' state' + (all.length === 1 ? '' : 's') + '</span></div></div>' +
+      '<div class="pf-bars">' + bars + '</div></div></div>';
+  }
+  function wireStates() {
+    var box = $('pfStates'); if (!box) return;
+    var pie = $('pfPie'), ctr = $('pfPieCtr'), top = statesHtml.top, total = statesHtml.total, base = ctr.innerHTML;
+    function on(i) {
+      pie.classList.add('hov');
+      C.each(pie.querySelectorAll('path'), function (p) { p.classList.toggle('on', p.getAttribute('data-i') === String(i)); });
+      C.each(box.querySelectorAll('.pf-bar'), function (b) { b.classList.toggle('hl', b.getAttribute('data-i') === String(i)); });
+      var s = top[i]; ctr.innerHTML = '<b>' + Math.round(s.value / total * 100) + '%</b><span>' + esc(s.name.replace(/ \(.*/, '')) + '</span>';
+    }
+    function off() {
+      pie.classList.remove('hov');
+      C.each(box.querySelectorAll('.pf-bar'), function (b) { b.classList.remove('hl'); });
+      ctr.innerHTML = base;
+    }
+    C.each(box.querySelectorAll('[data-i]'), function (el) {
+      el.addEventListener('mouseenter', function () { on(el.getAttribute('data-i')); });
+      el.addEventListener('mouseleave', off);
     });
   }
 
   function render(d) {
-    var sa = d.sales, co = d.collections, fu = d.fulfilment, re = d.responsiveness;
+    var c = d.cur, p = d.prev, n = d.now;
     if (d.canPick) {
       var sel = $('pfCre'); sel.style.display = '';
-      if (sel.options.length !== d.cres.length) sel.innerHTML = d.cres.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.name) + '</option>'; }).join('');
+      if (sel.options.length !== d.cres.length) sel.innerHTML = d.cres.map(function (x) { return '<option value="' + esc(x.code) + '">' + esc(x.name) + '</option>'; }).join('');
       sel.value = d.cre.code;
     }
-    $('pfSub').textContent = (d.canPick ? d.cre.name + ' – what they' : 'What you') + ' achieved in the period you pick. Compared with the ' + d.days + ' day' + (d.days === 1 ? '' : 's') + ' before it.';
-    $('pfPeriod').textContent = fmtDate(d.from) + ' – ' + fmtDate(d.to) + ' · updated ' + d.asOf;
+    var cmpName = { prior: 'the ' + d.days + ' day' + (d.days === 1 ? '' : 's') + ' just before', week: 'the same dates last week',
+                    month: 'the same dates last month', d90: 'the same dates 90 days earlier' }[d.compare];
+    $('pfSub').textContent = (d.canPick ? d.cre.name + ' – what they' : 'What you') + ' achieved in the period you pick, against ' + cmpName + '.';
+    $('pfPeriod').innerHTML = '<b>' + esc(fmtRange(d.from, d.to)) + '</b> vs ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '<br><span class="faint">updated ' + esc(d.asOf) + '</span>';
 
-    var types = Object.keys(sa.types || {}).map(function (k) { return k + ' ' + sa.types[k]; }).join(' · ');
+    function tile(label, cv, pv, f) {
+      return '<div class="pf-kpi"><div class="l">' + label + '</div><div class="v">' + f(cv) + '</div><div class="d">' + chg(cv, pv, { fmt: f }) + '</div></div>';
+    }
     var html = '<div class="pf-kpis">' +
-      '<div class="pf-kpi"><div class="l">Order value logged</div><div class="v">' + inr(sa.value) + '</div><div class="d">' + delta(sa.value, sa.prevValue, true) + '</div></div>' +
-      '<div class="pf-kpi"><div class="l">Orders logged</div><div class="v">' + sa.orders + '</div><div class="d">' + delta(sa.orders, sa.prevOrders) + '</div></div>' +
-      '<div class="pf-kpi"><div class="l">Money collected</div><div class="v">' + inr(co.collected) + '</div><div class="d">' + delta(co.collected, co.prevCollected, true) + '</div></div>' +
-      '<div class="pf-kpi"><div class="l">Orders dispatched</div><div class="v">' + fu.dispatched + '</div><div class="d">' + delta(fu.dispatched, fu.prevDispatched) + '</div></div>' +
-      '</div>' + chartHtml(d) + '<div class="pf-grid">';
+      tile('Order value logged', c.value, p.value, inr) + tile('Orders logged', c.orders, p.orders, num) +
+      tile('Money collected', c.collected, p.collected, inr) + tile('Orders dispatched', c.dispatched, p.dispatched, num) + '</div>';
+    html += lineChartHtml(d);
+    html += '<div class="pf-grid">' + productsHtml(d) + statesHtml(d) + '</div>';
 
-    // Sales
-    html += '<div class="pf-card"><h4>Sales</h4><div class="sub">Orders you logged in the period</div><div class="pf-kv">' +
-      kv('Orders logged', sa.orders) + kv('Order value', inr(sa.value)) + kv('Average order', inr(sa.avgOrder)) +
-      (types ? kv('Order types', esc(types)) : '') +
-      (sa.cancelledOrders ? kv('Logged, later cancelled', sa.cancelledOrders, 'amber') : '') + '</div>' +
-      (sa.topProducts.length ? '<div class="pf-kv"><div class="h">Top products</div></div><div class="pf-list">' + sa.topProducts.map(function (p) {
-        return '<div class="r"><span class="n">' + esc(p.name) + '</span><span class="m">' + p.qty + ' unit' + (p.qty === 1 ? '' : 's') + ' · ' + p.orders + ' order' + (p.orders === 1 ? '' : 's') + '</span></div>'; }).join('') + '</div>' : '') +
-      (sa.topStates.length ? '<div class="pf-kv"><div class="h">Top states</div></div><div class="pf-list">' + sa.topStates.map(function (p) {
-        return '<div class="r"><span class="n">' + esc(p.name) + '</span><span class="m">' + inr(p.value) + ' · ' + p.orders + ' order' + (p.orders === 1 ? '' : 's') + '</span></div>'; }).join('') + '</div>' : '') +
-      '</div>';
-
-    // Collections
-    html += '<div class="pf-card"><h4>Collections</h4><div class="sub">Payments Accounts verified on your orders</div><div class="pf-kv">' +
-      kv('Money collected', inr(co.collected)) + kv('Payments verified', co.payments) + kv('Orders fully paid off', co.cleared) +
+    var cmpHead = '<div class="h"><span>In the period</span><span>vs earlier</span></div>';
+    var types = Object.keys(c.types || {}).map(function (k) { return k + ' ' + c.types[k]; }).join(' · ');
+    html += '<div class="pf-grid">';
+    html += '<div class="pf-card"><h4>Sales</h4><div class="sub">Orders you logged</div><div class="pf-kv">' + cmpHead +
+      kvp('Orders logged', c.orders, p.orders) + kvp('Order value', c.value, p.value, 'inr') + kvp('Average order', c.avgOrder, p.avgOrder, 'inr') +
+      kvp('Logged, later cancelled', c.cancelledOrders, p.cancelledOrders, 'num', true) +
+      (types ? kv('Order types', esc(types)) : '') + '</div></div>';
+    html += '<div class="pf-card"><h4>Collections</h4><div class="sub">Payments Accounts verified on your orders</div><div class="pf-kv">' + cmpHead +
+      kvp('Money collected', c.collected, p.collected, 'inr') + kvp('Payments verified', c.payments, p.payments) + kvp('Orders fully paid off', c.cleared, p.cleared) +
       '<div class="h">Right now</div>' +
-      kv('Balance outstanding', inr(co.outstanding) + ' · ' + co.outstandingOrders + ' order' + (co.outstandingOrders === 1 ? '' : 's'), co.outstanding ? 'amber' : '') +
-      kv('…of which already dispatched', inr(co.dispatchedUnpaid) + ' · ' + co.dispatchedUnpaidOrders, co.dispatchedUnpaid ? 'red' : '') +
-      kv('Follow-up dates passed', co.followUpsOverdue, co.followUpsOverdue ? 'red' : '') + '</div>' +
+      kv('Balance outstanding', inr(n.outstanding) + ' · ' + n.outstandingOrders, n.outstanding ? 'amber' : '') +
+      kv('…of which already dispatched', inr(n.dispatchedUnpaid) + ' · ' + n.dispatchedUnpaidOrders, n.dispatchedUnpaid ? 'red' : '') +
+      kv('Follow-up dates passed', n.followUpsOverdue, n.followUpsOverdue ? 'red' : '') + '</div>' +
       '<div class="pf-note">Flipkart orders are settled monthly by Accounts, so they aren’t counted as collections here.</div></div>';
-
-    // Fulfilment
-    html += '<div class="pf-card"><h4>Fulfilment</h4><div class="sub">Your orders that moved in the period</div><div class="pf-kv">' +
-      kv('Dispatched', fu.dispatched) + kv('Delivered', fu.delivered) +
-      kv('Dispatch → delivery marked', days(fu.avgDaysToDelivered)) +
-      kv('Cancellations approved', fu.cancellations, fu.cancellations ? 'amber' : '') + kv('Returns raised', fu.returns, fu.returns ? 'amber' : '') +
+    html += '<div class="pf-card"><h4>Fulfilment</h4><div class="sub">Your orders that moved</div><div class="pf-kv">' + cmpHead +
+      kvp('Dispatched', c.dispatched, p.dispatched) + kvp('Delivered', c.delivered, p.delivered) +
+      kvp('Dispatch → delivery marked', c.avgDaysToDelivered, p.avgDaysToDelivered, 'days', true) +
+      kvp('Cancellations approved', c.cancellations, p.cancellations, 'num', true) + kvp('Returns raised', c.returns, p.returns, 'num', true) +
       '<div class="h">Right now</div>' +
-      kv('Waiting for your delivery update', fu.awaitingUpdate, fu.awaitingUpdate ? 'amber' : '') +
-      kv('…dispatched over 3 days ago', fu.overdueUpdate, fu.overdueUpdate ? 'red' : '') + '</div></div>';
-
-    // Responsiveness
-    html += '<div class="pf-card"><h4>Responsiveness</h4><div class="sub">How quickly things move once they’re with you</div><div class="pf-kv">' +
-      kv('“Collect payment” asks from Ops', re.payAsks) +
-      kv('Average time to act on them', hrs(re.reactAvgHours), re.reactAvgHours > 24 ? 'red' : '') +
-      kv('Acted on within a working day', re.payAsks ? re.reactWithinDay + ' of ' + re.payAsks : '–') +
-      kv('Goods waited for payment (dispatched orders)', re.payHoldOrders ? days(re.avgDaysWaitingForPay) + ' avg · ' + re.payHoldOrders + ' order' + (re.payHoldOrders === 1 ? '' : 's') : '–') +
+      kv('Waiting for your delivery update', n.awaitingUpdate, n.awaitingUpdate ? 'amber' : '') +
+      kv('…dispatched over 3 days ago', n.overdueUpdate, n.overdueUpdate ? 'red' : '') + '</div></div>';
+    html += '<div class="pf-card"><h4>Responsiveness</h4><div class="sub">How quickly things move once they’re with you</div><div class="pf-kv">' + cmpHead +
+      kvp('“Collect payment” asks from Ops', c.payAsks, p.payAsks) +
+      kvp('Average time to act on them', c.reactAvgHours, p.reactAvgHours, 'hrs', true) +
+      kv('Acted on within a working day', c.payAsks ? c.reactWithinDay + ' of ' + c.payAsks : '–', '', p.payAsks ? '<span>was ' + p.reactWithinDay + ' of ' + p.payAsks + '</span>' : '') +
+      kvp('Goods waited for payment (avg)', c.avgDaysWaitingForPay, p.avgDaysWaitingForPay, 'days', true) +
       '<div class="h">Right now</div>' +
-      kv('Goods ready, waiting for payment', re.waitingForPayNow + (re.waitingForPayNow ? ' · oldest ' + re.oldestWaitDays + ' working day' + (re.oldestWaitDays === 1 ? '' : 's') : ''), re.waitingForPayNow ? 'red' : '') +
-      kv('Follow-up dates passed', re.followUpsOverdue, re.followUpsOverdue ? 'red' : '') + '</div>' +
-      '<div class="pf-note">“Time to act” counts the time (Sundays and holidays left out) from Ops asking you to collect payment until you tell Accounts the customer paid, ask the admin, or the payment is recorded. Asks still open count up to now.</div></div>';
-
+      kv('Goods ready, waiting for payment', n.waitingForPayNow + (n.waitingForPayNow ? ' · oldest ' + n.oldestWaitDays + ' working day' + (n.oldestWaitDays === 1 ? '' : 's') : ''), n.waitingForPayNow ? 'red' : '') +
+      kv('Follow-up dates passed', n.followUpsOverdue, n.followUpsOverdue ? 'red' : '') + '</div>' +
+      '<div class="pf-note">“Time to act” runs from Ops asking you to collect payment until you tell Accounts the customer paid, ask the admin, or the payment is recorded (Sundays and holidays left out). Asks still open count up to now.</div></div>';
     html += '</div>';
     $('pfOut').innerHTML = html;
-    wireChart(d);
+    wireLineChart(); wireStates();
   }
 
   var rsT = null;
   window.addEventListener('resize', function () { if (!last || !view.classList.contains('show')) return; clearTimeout(rsT); rsT = setTimeout(function () { render(last); }, 200); });
+  // Re-draw on a theme switch so the chart colours follow it.
+  new MutationObserver(function () { if (last && view.classList.contains('show')) render(last); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   // Load when the tab is opened; refresh with the page's minute reload only while it's on screen.
   $('railPerf').addEventListener('click', function () { if (!loaded) setPreset(preset); });

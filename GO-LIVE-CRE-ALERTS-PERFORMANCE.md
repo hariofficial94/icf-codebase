@@ -11,11 +11,14 @@
 - The workflow itself is unchanged. The email, reminders and escalation all work as before.
 
 **2. My performance** (new tab in the left rail, the chart icon)
-- Presets for the period: this month, last month, last 30 days, this quarter, this financial year, or a custom range. Every headline is compared with the period of the same length just before.
-- **Sales:** orders and value logged, average order, order types, top products, top states.
-- **Collections:** money Accounts verified on the CRE's orders, orders fully paid off. Also, as of now: outstanding balance, how much of it is already dispatched, and follow-up dates that have passed.
-- **Fulfilment:** dispatched, delivered, days from dispatch to the delivery being marked, cancellations, returns, and delivery updates that are still due.
-- **Responsiveness:** how fast the CRE acts on Ops' "collect payment" asks, and how long goods waited for payment. No ranking against other CREs, because each CRE sells different products.
+- **Period:** this week, this month, last month, last 30 days, last 90 days, this quarter, this financial year, or custom dates.
+- **Compare with:** the days just before, or the same dates last week, last month or 90 days earlier. Each preset picks a sensible one (this week → last week, this month → last month), and the CRE can change it. Every figure that belongs to the period shows its % change and the earlier figure. Lower-is-better measures (time taken, cancellations, returns) turn red when they go up. "Right now" figures (outstanding balance, overdue follow-ups, delivery updates due) have no comparison.
+- **Charts:**
+  - order value logged vs money collected, as a running-total line (the default), a daily line or daily bars, with a hover readout
+  - top products as bars
+  - states as a pie plus bars (top six named, the rest grouped as "Other")
+- **Sales:** orders, value, average order, order types. **Collections:** money Accounts verified, payments, orders fully paid off. **Fulfilment:** dispatched, delivered, days to mark delivery, cancellations, returns. **Responsiveness:** how fast the CRE acts on Ops' "collect payment" asks, and how long goods waited for payment.
+- No ranking against other CREs, because each CRE sells different products.
 - An Admin opening the CRE page gets a CRE picker.
 
 ## Files

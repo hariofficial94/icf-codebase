@@ -14,24 +14,28 @@
  *    Read-only: the actions are the existing creCustomerSaysPaid /
  *    creProceedWithoutPayment (Ops.js), so the workflow itself is unchanged.
  *
- * 2. MY PERFORMANCE -- getCrePerformance({ from, to, staffCode })
+ * 2. MY PERFORMANCE -- getCrePerformance({ from, to, compare, staffCode })
  *    A CRE's own figures for a date range (cre_perf.html, its own tab):
  *      Sales           orders logged + value (by Date Logged), average order,
- *                      order types, top products, top states
+ *                      order types, top products, states
  *      Collections     money Accounts verified on the CRE's orders (advance
  *                      verifications + balance payments, from the Activity
  *                      Log -- same source as Accounts' verified-payments
- *                      pop-up), balances fully cleared; outstanding now
+ *                      pop-up), orders fully paid off
  *      Fulfilment      dispatched, delivered, days from dispatch to the
  *                      delivery being marked, cancellations, returns
  *      Responsiveness  working-day hours from Ops' "ask CRE to collect payment"
- *                      to the CRE's first move (or the payment), days the
- *                      goods waited for money, and overdue follow-ups.
- *                      No ranking against other CREs (removed 1 Dec 2026):
- *                      each CRE sells different products, so the yardstick is
- *                      their own previous period.
- *    Each headline also carries the previous period of the same length, for
- *    the up/down change. CREs always see themselves; an Admin can pick a CRE.
+ *                      to the CRE's first move (or the payment), and days the
+ *                      goods waited for money
+ *    Every one of those is worked out twice: for the period, and for the
+ *    window it's compared with (compare = 'week' / 'month' / 'd90': the same
+ *    dates a week / a calendar month / 90 days earlier; otherwise the same
+ *    number of days just before). "Right now" figures (outstanding balance,
+ *    overdue follow-ups, delivery updates due) aren't tied to a period, so
+ *    they carry no comparison.
+ *    No ranking against other CREs (removed 1 Dec 2026): each CRE sells
+ *    different products, so the yardstick is their own earlier figures.
+ *    CREs always see themselves; an Admin can pick a CRE.
  *    Flipkart orders count in sales but not in collections (they settle
  *    monthly through Accounts, not per order).
  */
@@ -114,29 +118,33 @@ function getCrePerformance_(form) {
   if (!who) throw new Error('No active CRE to show.');
   var whoStaff = staffMap[who] || { code: who, name: who };
 
-  // ---- the period, and the one before it of the same length ----
+  // ---- the period, and the window it's compared with ----
   var ymdRe = /^\d{4}-\d{2}-\d{2}$/;
   var today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
   var from = ymdRe.test(form.from || '') ? form.from : today.slice(0, 8) + '01';
   var to = ymdRe.test(form.to || '') ? form.to : today;
   if (to < from) { var t = from; from = to; to = t; }
-  var fromMs = cdDayStartMs_(from, tz), toMs = cdDayStartMs_(to, tz) + 86400000; // [fromMs, toMs)
-  var spanDays = Math.round((toMs - fromMs) / 86400000);
-  var prevFromMs = fromMs - spanDays * 86400000, prevToMs = fromMs;
-  function inP(ms) { return ms && ms >= fromMs && ms < toMs; }
-  function inPrev(ms) { return ms && ms >= prevFromMs && ms < prevToMs; }
+  var cur = { a: cdDayStartMs_(from, tz), b: cdDayStartMs_(to, tz) + 86400000 }; // [a, b)
+  var spanDays = Math.round((cur.b - cur.a) / 86400000);
+  // compare: 'week' = the same dates a week earlier, 'month' = the same dates a calendar month
+  // earlier, 'd90' = 90 days earlier, anything else = the same number of days just before.
+  var compare = ['week', 'month', 'd90'].indexOf(form.compare) !== -1 ? form.compare : 'prior';
+  var prev;
+  if (compare === 'week') prev = { a: cur.a - 7 * 86400000, b: cur.b - 7 * 86400000 };
+  else if (compare === 'd90') prev = { a: cur.a - 90 * 86400000, b: cur.b - 90 * 86400000 };
+  else if (compare === 'month') prev = { a: cdDayStartMs_(cdShiftMonth_(from), tz), b: cdDayStartMs_(cdShiftMonth_(to), tz) + 86400000 };
+  else prev = { a: cur.a - spanDays * 86400000, b: cur.a };
+  function inW(w, ms) { return !!ms && ms >= w.a && ms < w.b; }
 
-  // ---- orders ----
+  // ---- read everything once ----
   var data = opsReadOrders_();
-  var ownerOf = {};          // trackerIdLower -> owner code (every order, for the Activity Log)
-  var mine = [];             // this CRE's order rows
+  var ownerOf = {}, mine = [];
   data.rows.forEach(function (o) {
     var id = String(o.get('Tracker ID'));
     var owner = resolveOwnerCode_(o.get('CRE Code'), o.get('CRE Name'), staffMap);
     ownerOf[id.toLowerCase()] = owner;
     if (owner === who) mine.push(o);
   });
-
   var lineItems = {};
   try {
     getAllLineItems_().forEach(function (it) {
@@ -144,77 +152,112 @@ function getCrePerformance_(form) {
       (lineItems[k] = lineItems[k] || []).push(it);
     });
   } catch (e) { Logger.log('perf line items failed: ' + e); }
+  var cancels = cdRead_(typeof readCancellations_ === 'function' ? readCancellations_ : null, who);
+  var returns = cdRead_(typeof readReturns_ === 'function' ? readReturns_ : null, who);
 
-  var sales = { orders: 0, value: 0, cancelledOrders: 0, prevOrders: 0, prevValue: 0, types: {}, products: {}, states: {} };
-  var bucketByWeek = spanDays > 45;
-  var series = {}; // bucket label key -> { logged, collected }
-  function bucketKey(ms) {
-    // Days, or (for a long range) 7-day blocks counted from the first day of the range.
-    var start = bucketByWeek ? fromMs + Math.floor((ms - fromMs) / (7 * 86400000)) * 7 * 86400000 : ms;
-    return Utilities.formatDate(new Date(start), tz, 'yyyy-MM-dd');
+  // Activity Log -> this CRE's verified payments, and each "ask CRE to collect payment" with
+  // the time of the CRE's first move (or the payment) -- or null while it's still open.
+  var payments = [], asks = [], openAsk = {};
+  var earliest = Math.min(cur.a, prev.a);
+  var log = SpreadsheetApp.openById(SHEET_ID).getSheetByName(ACTIVITY_LOG_SHEET_NAME);
+  if (log && log.getLastRow() >= 2) {
+    var rows = log.getRange(2, 1, log.getLastRow() - 1, 7).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!(r[0] instanceof Date)) continue;
+      var ms = r[0].getTime();
+      if (ms < earliest) continue;
+      var tid = String(r[5] || '').toLowerCase();
+      if (ownerOf[tid] !== who) continue;
+      var action = String(r[4] || ''), detail = String(r[6] || '');
+      if (action === 'Verified payment' || action === 'Recorded balance payment') {
+        var m = detail.match(/Rs\.\s*([\d,]+(?:\.\d+)?)/);
+        var amt = m && !/No advance/.test(detail) ? Number(m[1].replace(/,/g, '')) || 0 : 0;
+        if (amt) payments.push({ ms: ms, amt: amt });
+      }
+      if (action.indexOf('asked CRE to collect payment') !== -1) {
+        openAsk[tid] = { ms: ms, answeredMs: null }; asks.push(openAsk[tid]); continue;
+      }
+      if (openAsk[tid] && (action === 'Customer says paid' || action.indexOf('dispatch without full payment') !== -1 ||
+          action === 'Recorded balance payment' || action === 'Decided payment exception')) {
+        openAsk[tid].answeredMs = ms; delete openAsk[tid];
+      }
+    }
   }
-  function addSeries(ms, key, amt) {
-    var b = bucketKey(ms);
-    series[b] = series[b] || { logged: 0, collected: 0 };
-    series[b][key] += amt;
-  }
-
-  var ful = { dispatched: 0, prevDispatched: 0, delivered: 0, deliverDaysSum: 0, deliverDaysN: 0, awaitingUpdate: 0, overdueUpdate: 0 };
-  var snap = { outstanding: 0, outstandingOrders: 0, dispatchedUnpaid: 0, dispatchedUnpaidOrders: 0, followUpsOverdue: 0, waitingForPayNow: 0, oldestWaitDays: 0 };
-  var col = { cleared: 0 };
-  var resp = { holdDaysSum: 0, holdN: 0 };
   var nowMs = Date.now();
 
-  mine.forEach(function (o) {
-    var id = String(o.get('Tracker ID')), key = id.toLowerCase();
-    var status = String(o.get('Status') || ''), dstat = String(o.get('Delivery Status') || '');
-    var cancelled = isCancelledStatus_(status);
-    var total = Number(o.get('Total Order Value')) || 0;
-    var loggedMs = cdMs_(o.get('Date Logged'));
-    var otype = normalizeOrderType_(o.get('Order Type'));
-    var flip = otype === 'Flipkart';
-
-    // Sales (by the day the order was logged)
-    if (inP(loggedMs)) {
-      if (cancelled) sales.cancelledOrders++;
-      else {
-        sales.orders++; sales.value += total;
-        sales.types[otype] = (sales.types[otype] || 0) + 1;
-        (lineItems[key] || []).forEach(function (it) {
-          var p = sales.products[it.product] = sales.products[it.product] || { qty: 0, orders: 0 };
-          p.qty += it.quantity; p.orders++;
-        });
-        var st = String(o.get('State') || '').trim() || 'Not recorded';
-        var s = sales.states[st] = sales.states[st] || { orders: 0, value: 0 };
-        s.orders++; s.value += total;
-        addSeries(loggedMs, 'logged', total);
+  // ---- everything that is counted per window ----
+  function stats(w) {
+    var s = { orders: 0, value: 0, cancelledOrders: 0, types: {}, products: {}, states: {},
+              collected: 0, payments: 0, cleared: 0,
+              dispatched: 0, delivered: 0, delDays: 0, delN: 0, holdDays: 0, holdN: 0 };
+    mine.forEach(function (o) {
+      var key = String(o.get('Tracker ID')).toLowerCase();
+      var status = String(o.get('Status') || '');
+      var cancelled = isCancelledStatus_(status);
+      var total = Number(o.get('Total Order Value')) || 0;
+      if (inW(w, cdMs_(o.get('Date Logged')))) {
+        if (cancelled) s.cancelledOrders++;
+        else {
+          var otype = normalizeOrderType_(o.get('Order Type'));
+          s.orders++; s.value += total;
+          s.types[otype] = (s.types[otype] || 0) + 1;
+          (lineItems[key] || []).forEach(function (it) {
+            var p = s.products[it.product] = s.products[it.product] || { qty: 0, orders: 0 };
+            p.qty += it.quantity; p.orders++;
+          });
+          var st = String(o.get('State') || '').trim() || 'Not recorded';
+          var sv = s.states[st] = s.states[st] || { orders: 0, value: 0 };
+          sv.orders++; sv.value += total;
+        }
       }
-    } else if (inPrev(loggedMs) && !cancelled) { sales.prevOrders++; sales.prevValue += total; }
+      if (cancelled) return;
+      if (inW(w, cdMs_(o.get('Balance Fully Paid Timestamp')))) s.cleared++;
+      if (!isDispatchedStatus_(status)) return;
+      var dispMs = cdMs_(o.get('Gate Out Timestamp')) || cdMs_(o.get('Dispatch Timestamp'));
+      if (inW(w, dispMs)) {
+        s.dispatched++;
+        var hold = Number(o.get('Payment Hold Hours')) || 0;
+        if (hold > 0) { s.holdDays += hold / 24; s.holdN++; }
+      }
+      var delMs = cdMs_(o.get('Delivered Timestamp'));
+      if (String(o.get('Delivery Status') || '') === 'Delivered' && inW(w, delMs)) {
+        s.delivered++;
+        if (dispMs && delMs >= dispMs) { s.delDays += (delMs - dispMs) / 86400000; s.delN++; }
+      }
+    });
+    payments.forEach(function (p) { if (inW(w, p.ms)) { s.collected += p.amt; s.payments++; } });
+    // Asks made in the window; one still open counts up to now, so ignoring it doesn't flatter the average.
+    var reacts = asks.filter(function (x) { return inW(w, x.ms); })
+      .map(function (x) { return opsWorkingHours_(x.ms, x.answeredMs || nowMs); });
+    return {
+      orders: s.orders, value: s.value, avgOrder: s.orders ? s.value / s.orders : null, cancelledOrders: s.cancelledOrders,
+      types: s.types, products: s.products, states: s.states,
+      collected: s.collected, payments: s.payments, cleared: s.cleared,
+      dispatched: s.dispatched, delivered: s.delivered, avgDaysToDelivered: s.delN ? s.delDays / s.delN : null,
+      cancellations: cancels.filter(function (c) { return c.status === 'Approved' && inW(w, c.decidedAtMs); }).length,
+      returns: returns.filter(function (x) { return inW(w, x.requestedAtMs) && ['Declined', 'Withdrawn', 'Cancelled'].indexOf(x.status) === -1; }).length,
+      payAsks: reacts.length,
+      reactAvgHours: reacts.length ? reacts.reduce(function (a, b) { return a + b; }, 0) / reacts.length : null,
+      reactWithinDay: reacts.filter(function (h) { return h <= 24; }).length, // opsWorkingHours_ counts 24 h per working day
+      avgDaysWaitingForPay: s.holdN ? s.holdDays / s.holdN : null, payHoldOrders: s.holdN
+    };
+  }
+  var C = stats(cur), P = stats(prev);
 
-    if (cancelled) return;
+  // ---- "right now" -- not tied to a period, so no comparison ----
+  var snap = { outstanding: 0, outstandingOrders: 0, dispatchedUnpaid: 0, dispatchedUnpaidOrders: 0,
+               followUpsOverdue: 0, waitingForPayNow: 0, oldestWaitDays: 0, awaitingUpdate: 0, overdueUpdate: 0 };
+  mine.forEach(function (o) {
+    var status = String(o.get('Status') || '');
+    if (isCancelledStatus_(status)) return;
+    var dispatched = isDispatchedStatus_(status), dstat = String(o.get('Delivery Status') || '');
+    var flip = normalizeOrderType_(o.get('Order Type')) === 'Flipkart';
     var balance = flip ? 0 : computeBalanceDue(o.get('Total Order Value'), o.get('Advance Received'));
-    var dispatched = isDispatchedStatus_(status);
-
-    // Collections: balances cleared in the period
-    if (inP(cdMs_(o.get('Balance Fully Paid Timestamp')))) col.cleared++;
-
-    // Fulfilment (by the day it happened)
-    var dispMs = cdMs_(o.get('Gate Out Timestamp')) || cdMs_(o.get('Dispatch Timestamp'));
-    if (dispatched && inP(dispMs)) {
-      ful.dispatched++;
-      var hold = Number(o.get('Payment Hold Hours')) || 0;
-      if (hold > 0) { resp.holdDaysSum += hold / 24; resp.holdN++; }
-    } else if (dispatched && inPrev(dispMs)) ful.prevDispatched++;
-    var delMs = cdMs_(o.get('Delivered Timestamp'));
-    if (dispatched && dstat === 'Delivered' && inP(delMs)) {
-      ful.delivered++;
-      if (dispMs && delMs >= dispMs) { ful.deliverDaysSum += (delMs - dispMs) / 86400000; ful.deliverDaysN++; }
-    }
-
-    // Snapshot -- as things stand now, whatever the period
     if (dispatched && dstat !== 'Delivered' && dstat !== 'Returned') {
-      ful.awaitingUpdate++;
-      if (dispMs && nowMs - dispMs > 3 * 86400000) ful.overdueUpdate++;
+      snap.awaitingUpdate++;
+      var dms = cdMs_(o.get('Gate Out Timestamp')) || cdMs_(o.get('Dispatch Timestamp'));
+      if (dms && nowMs - dms > 3 * 86400000) snap.overdueUpdate++;
     }
     if (balance > 0) {
       snap.outstanding += balance; snap.outstandingOrders++;
@@ -229,97 +272,61 @@ function getCrePerformance_(form) {
     }
   });
 
-  // ---- Activity Log: collections + reaction to "ask CRE to collect payment" ----
-  var collected = 0, payments = 0, prevCollected = 0;
-  var holdStarts = {};       // trackerIdLower -> ms of Ops' latest "ask CRE" not yet answered
-  var reactions = [];        // working hours to the first move, for asks made in the period
-  var log = SpreadsheetApp.openById(SHEET_ID).getSheetByName(ACTIVITY_LOG_SHEET_NAME);
-  if (log && log.getLastRow() >= 2) {
-    var rows = log.getRange(2, 1, log.getLastRow() - 1, 7).getValues();
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i];
-      if (!(r[0] instanceof Date)) continue;
-      var ms = r[0].getTime();
-      if (ms < prevFromMs) continue; // nothing earlier matters
-      var action = String(r[4] || ''), tid = String(r[5] || '').toLowerCase(), detail = String(r[6] || '');
-      var owner = ownerOf[tid];
-      if (action === 'Verified payment' || action === 'Recorded balance payment') {
-        var m = detail.match(/Rs\.\s*([\d,]+(?:\.\d+)?)/);
-        var amt = m && !/No advance/.test(detail) ? Number(m[1].replace(/,/g, '')) || 0 : 0;
-        if (amt && owner) {
-          if (inP(ms)) {
-            if (owner === who) { collected += amt; payments++; addSeries(ms, 'collected', amt); }
-          } else if (inPrev(ms) && owner === who) prevCollected += amt;
-        }
-      }
-      if (owner !== who) continue;
-      if (action.indexOf('asked CRE to collect payment') !== -1) { holdStarts[tid] = ms; continue; }
-      if (holdStarts[tid] && (action === 'Customer says paid' || action.indexOf('dispatch without full payment') !== -1 ||
-          action === 'Recorded balance payment' || action === 'Decided payment exception')) {
-        if (inP(holdStarts[tid])) reactions.push(opsWorkingHours_(holdStarts[tid], ms));
-        delete holdStarts[tid];
-      }
-    }
-  }
-  // Asks in the period still unanswered count up to now, so ignoring one doesn't flatter the average.
-  Object.keys(holdStarts).forEach(function (k) { if (inP(holdStarts[k])) reactions.push(opsWorkingHours_(holdStarts[k], nowMs)); });
+  // ---- day-by-day (or 7-day blocks for long ranges) for the chart ----
+  var byWeek = spanDays > 45, stepMs = (byWeek ? 7 : 1) * 86400000;
+  var series = [];
+  for (var d = cur.a; d < cur.b; d += stepMs) series.push({
+    ymd: Utilities.formatDate(new Date(d), tz, 'yyyy-MM-dd'),
+    label: Utilities.formatDate(new Date(d), tz, byWeek ? "'Wk of' dd MMM" : 'dd MMM'), logged: 0, collected: 0 });
+  function slot(ms) { var k = Math.floor((ms - cur.a) / stepMs); return series[k] || null; }
+  mine.forEach(function (o) {
+    var ms = cdMs_(o.get('Date Logged'));
+    if (!inW(cur, ms) || isCancelledStatus_(String(o.get('Status') || ''))) return;
+    var sl = slot(ms); if (sl) sl.logged += Number(o.get('Total Order Value')) || 0;
+  });
+  payments.forEach(function (p) { if (inW(cur, p.ms)) { var sl = slot(p.ms); if (sl) sl.collected += p.amt; } });
 
-  // ---- shape for the page ----
-  function topN(obj, n, sortKey) {
-    return Object.keys(obj).map(function (k) { var v = obj[k]; v.name = k; return v; })
-      .sort(function (a, b) { return b[sortKey] - a[sortKey]; }).slice(0, n);
-  }
-  var seriesOut = [];
-  for (var d = fromMs; d < toMs; d += (bucketByWeek ? 7 : 1) * 86400000) {
-    var bk = bucketKey(d);
-    var v = series[bk] || { logged: 0, collected: 0 };
-    seriesOut.push({ ymd: bk, label: Utilities.formatDate(new Date(d), tz, bucketByWeek ? "'Wk of' dd MMM" : 'dd MMM'), logged: v.logged, collected: v.collected });
-  }
-  var reactAvg = reactions.length ? reactions.reduce(function (s, x) { return s + x; }, 0) / reactions.length : null;
-  var withinDay = reactions.filter(function (h) { return h <= 24; }).length; // within one working day (opsWorkingHours_ counts 24 h per working day)
+  // Top products / states, each with its figure in the comparison window.
+  var products = Object.keys(C.products).map(function (k) {
+    var pp = P.products[k] || { qty: 0, orders: 0 };
+    return { name: k, qty: C.products[k].qty, orders: C.products[k].orders, prevQty: pp.qty };
+  }).sort(function (a, b) { return b.qty - a.qty || b.orders - a.orders; }).slice(0, 8);
+  var states = Object.keys(C.states).map(function (k) {
+    var ps = P.states[k] || { orders: 0, value: 0 };
+    return { name: k, value: C.states[k].value, orders: C.states[k].orders, prevValue: ps.value };
+  }).sort(function (a, b) { return b.value - a.value; });
+  function strip(x) { delete x.products; delete x.states; return x; }
 
+  function fmtD(ms) { return Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd'); }
   return {
     cre: { code: whoStaff.code, name: whoStaff.name },
     canPick: me.role !== 'CRE',
     cres: me.role !== 'CRE' ? creList.map(function (s) { return { code: s.code, name: s.name }; }) : [],
     from: from, to: to, days: spanDays,
-    prevFrom: Utilities.formatDate(new Date(prevFromMs), tz, 'yyyy-MM-dd'),
-    prevTo: Utilities.formatDate(new Date(prevToMs - 86400000), tz, 'yyyy-MM-dd'),
+    compare: compare, prevFrom: fmtD(prev.a), prevTo: fmtD(prev.b - 86400000),
     asOf: Utilities.formatDate(new Date(), tz, 'dd-MMM, hh:mm a'),
-    series: seriesOut, seriesByWeek: bucketByWeek,
-    sales: {
-      orders: sales.orders, value: sales.value, avgOrder: sales.orders ? sales.value / sales.orders : 0,
-      prevOrders: sales.prevOrders, prevValue: sales.prevValue, cancelledOrders: sales.cancelledOrders,
-      types: sales.types, topProducts: topN(sales.products, 6, 'qty'), topStates: topN(sales.states, 6, 'value')
-    },
-    collections: {
-      collected: collected, payments: payments, prevCollected: prevCollected, cleared: col.cleared,
-      outstanding: snap.outstanding, outstandingOrders: snap.outstandingOrders,
-      dispatchedUnpaid: snap.dispatchedUnpaid, dispatchedUnpaidOrders: snap.dispatchedUnpaidOrders,
-      followUpsOverdue: snap.followUpsOverdue
-    },
-    fulfilment: {
-      dispatched: ful.dispatched, prevDispatched: ful.prevDispatched, delivered: ful.delivered,
-      avgDaysToDelivered: ful.deliverDaysN ? ful.deliverDaysSum / ful.deliverDaysN : null,
-      awaitingUpdate: ful.awaitingUpdate, overdueUpdate: ful.overdueUpdate,
-      cancellations: cdCount_(typeof readCancellations_ === 'function' ? readCancellations_ : null, who, function (c) {
-        return c.status === 'Approved' && inP(c.decidedAtMs); }),
-      returns: cdCount_(typeof readReturns_ === 'function' ? readReturns_ : null, who, function (x) {
-        return inP(x.requestedAtMs) && x.status !== 'Declined' && x.status !== 'Withdrawn' && x.status !== 'Cancelled'; })
-    },
-    responsiveness: {
-      payAsks: reactions.length, reactAvgHours: reactAvg, reactWithinDay: withinDay,
-      avgDaysWaitingForPay: resp.holdN ? resp.holdDaysSum / resp.holdN : null, payHoldOrders: resp.holdN,
-      waitingForPayNow: snap.waitingForPayNow, oldestWaitDays: snap.oldestWaitDays,
-      followUpsOverdue: snap.followUpsOverdue
-    }
+    series: series, seriesByWeek: byWeek,
+    cur: strip(C), prev: strip(P),
+    products: products, states: states,
+    now: snap
   };
 }
 
-function cdCount_(reader, who, test) {
-  if (!reader) return 0;
-  try { return reader().filter(function (x) { return x.ownerCode === who && test(x); }).length; }
-  catch (e) { Logger.log('perf count failed: ' + e); return 0; }
+/** 'yyyy-MM-dd' one calendar month earlier; 31 Mar -> 28/29 Feb, and any month's last day ->
+ *  the previous month's last day (so 1-30 Nov compares with all of October, 1-31 Oct). */
+function cdShiftMonth_(ymd) {
+  var p = ymd.split('-').map(Number), y = p[0], m = p[1] - 1, d = p[2];
+  var monthEnd = d === new Date(Date.UTC(p[0], p[1], 0)).getUTCDate();
+  if (m === 0) { y--; m = 12; }
+  var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (monthEnd) d = last;
+  return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + Math.min(d, last)).slice(-2);
+}
+
+function cdRead_(reader, who) {
+  if (!reader) return [];
+  try { return reader().filter(function (x) { return x.ownerCode === who; }); }
+  catch (e) { Logger.log('perf read failed: ' + e); return []; }
 }
 
 function cdMs_(v) {
