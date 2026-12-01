@@ -1,0 +1,295 @@
+<!--
+  Payment needed for dispatch -- the CRE's pop-up and pinned band (1 Dec 2026, Hari).
+  Pulled in by cre_beta.html after its own script (uses window.ICF_CRE).
+
+  Ops taps "Ready - ask CRE to collect payment" -> the order is "Ready - Payment Pending".
+    * Pop-up: every such order waiting on THIS CRE, with the amount, the phone
+      number and the two existing actions (customer says paid / ask the admin).
+    * "Remind me in 30 min" closes it; the orders then sit in a red band pinned
+      to the top of every view, and the pop-up comes back after 30 minutes
+      (remembered per browser, so a page reload doesn't reset the clock).
+    * Once the CRE has acted, the pop-ups stop: the band turns amber
+      ("waiting on Accounts" / "waiting for the admin"). A decline changes the
+      alert key on the server, so the pop-up comes straight back.
+  Server side: getCrePayAlerts in CreDash.gs; the actions are Ops.gs's
+  creCustomerSaysPaid / creProceedWithoutPayment (unchanged).
+-->
+<style>
+  .pa-band { max-width: 1360px; margin: 0 auto 18px; border-radius: 10px; overflow: hidden; border: 1px solid var(--red-bd); background: var(--red-bg); }
+  .pa-band.amber-only { border-color: var(--amber-bd); background: var(--amber-bg); }
+  .pa-band-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
+  .pa-band-head .pa-ico { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--red); color: #fff; flex: none; animation: paBeat 1.6s ease-in-out infinite; }
+  .pa-band.amber-only .pa-ico { background: var(--amber); animation: none; }
+  .pa-band-head .pa-ico svg { width: 15px; height: 15px; }
+  .pa-band-head h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--red); }
+  .pa-band.amber-only .pa-band-head h3 { color: var(--amber); }
+  .pa-band-head .pa-next { font-size: 12px; color: var(--text-2); margin-left: auto; }
+  .pa-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 14px; border-top: 1px solid var(--border); background: var(--bg-2); }
+  .pa-row .pa-name { font-weight: 600; font-size: 13.5px; }
+  .pa-row .pa-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .pa-row.act .pa-why { color: var(--red); font-weight: 600; }
+  .pa-row.wait .pa-why { color: var(--amber); font-weight: 600; }
+  .pa-row .pa-btns { display: flex; gap: 6px; }
+  @keyframes paBeat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+
+  .pa-modal { position: fixed; inset: 0; z-index: 95; display: none; align-items: flex-start; justify-content: center; padding: 60px 16px 30px; background: var(--scrim); overflow-y: auto; }
+  .pa-modal.show { display: flex; }
+  .pa-box { width: 100%; max-width: 620px; background: var(--bg-2); border: 2px solid var(--red); border-radius: 14px; box-shadow: var(--pop-shadow); animation: paIn .22s ease-out; }
+  @keyframes paIn { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .pa-box-head { display: flex; gap: 12px; align-items: center; padding: 16px 20px; background: var(--red-bg); border-bottom: 1px solid var(--red-bd); border-radius: 12px 12px 0 0; }
+  .pa-box-head .pa-ico { width: 34px; height: 34px; border-radius: 50%; background: var(--red); color: #fff; display: flex; align-items: center; justify-content: center; flex: none; }
+  .pa-box-head .pa-ico svg { width: 19px; height: 19px; }
+  .pa-box-head h3 { margin: 0; font-size: 17px; color: var(--red); }
+  .pa-box-head .pa-lead { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
+  .pa-box-body { padding: 6px 20px 4px; max-height: 62vh; overflow-y: auto; }
+  .pa-card { padding: 14px 0; border-top: 1px solid var(--border); }
+  .pa-card:first-child { border-top: none; }
+  .pa-card .pa-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+  .pa-card .pa-cust { font-weight: 700; font-size: 15px; }
+  .pa-card .pa-meta { font-size: 12.5px; color: var(--text-2); margin-top: 3px; }
+  .pa-card .pa-due { text-align: right; }
+  .pa-card .pa-due .v { font-size: 20px; font-weight: 700; color: var(--red); font-variant-numeric: tabular-nums; }
+  .pa-card .pa-due .l { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; }
+  .pa-card .pa-call { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-weight: 600; color: var(--leaf); text-decoration: none; font-size: 13.5px; }
+  .pa-card .pa-call svg { width: 15px; height: 15px; }
+  .pa-card .pa-choose { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .pa-card .pa-form { display: none; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--surface); }
+  .pa-card .pa-form.show { display: block; }
+  .pa-card .pa-form .inp { margin-top: 6px; }
+  .pa-card .pa-form .row { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+  .pa-card .pa-decl { margin-top: 8px; font-size: 12.5px; color: var(--red); font-weight: 600; }
+  .pa-box-foot { display: flex; align-items: center; gap: 10px; padding: 12px 20px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .pa-box-foot .faint { font-size: 12px; flex: 1 1 200px; }
+</style>
+<div class="pa-modal" id="paModal" role="dialog" aria-modal="true" aria-labelledby="paTitle">
+  <div class="pa-box">
+    <div class="pa-box-head">
+      <span class="pa-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 8v5M12 16.5v.01"/><path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg></span>
+      <div><h3 id="paTitle">Payment needed for dispatch</h3><div class="pa-lead" id="paLead"></div></div>
+    </div>
+    <div class="pa-box-body" id="paBody"></div>
+    <div class="pa-box-foot">
+      <span class="faint" id="paFootNote"></span>
+      <button class="btn" type="button" id="paLater">Remind me in 30 min</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var C = window.ICF_CRE;
+  if (!C) { if (window.ICF_BETA_ERR) window.ICF_BETA_ERR('cre_alerts: the CRE page helpers are missing.'); return; }
+  var $ = C.$, esc = C.esc, inr = C.inr2;
+
+  var alerts = [], repopMin = 30, baseTitle = document.title, chimed = false;
+  var PHONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/></svg>';
+  var WARN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 8v5M12 16.5v.01"/><path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>';
+
+  // ---- band: pinned above whatever view is open ----
+  var band = document.createElement('div');
+  band.className = 'pa-band'; band.id = 'paBand'; band.style.display = 'none';
+  var main = document.querySelector('main.main');
+  if (main) main.insertBefore(band, main.firstChild);
+
+  // ---- dismissals, per signed-in person, per browser ----
+  function dKey() { return 'icf_cre_payalert_' + (((window.ICF_STAFF || {}).code) || 'anon'); }
+  function readD() { try { return JSON.parse(localStorage.getItem(dKey()) || '{}') || {}; } catch (e) { return {}; } }
+  function writeD(d) { try { localStorage.setItem(dKey(), JSON.stringify(d)); } catch (e) {} }
+  function actItems() { return alerts.filter(function (a) { return a.state === 'act'; }); }
+  function dueItems() {
+    var d = readD(), now = Date.now();
+    return actItems().filter(function (a) { return !d[a.alertKey] || now - d[a.alertKey] >= repopMin * 60000; });
+  }
+  function minsToNext() {
+    var d = readD(), now = Date.now(), best = null;
+    actItems().forEach(function (a) {
+      if (!d[a.alertKey]) return;
+      var left = Math.ceil((d[a.alertKey] + repopMin * 60000 - now) / 60000);
+      if (best === null || left < best) best = left;
+    });
+    return best;
+  }
+  function dismissAll() {
+    var d = readD(), now = Date.now(), keep = {};
+    alerts.forEach(function (a) { if (d[a.alertKey]) keep[a.alertKey] = d[a.alertKey]; }); // forget orders that have moved on
+    actItems().forEach(function (a) { keep[a.alertKey] = now; });
+    writeD(keep);
+  }
+
+  function ageText(a) {
+    var dd = a.workingDays;
+    return 'Ready since ' + (a.readySince || '–') + (dd >= 1 ? ' · ' + dd + ' working day' + (dd >= 2 ? 's' : '') + ' waiting' : '');
+  }
+  function telHref(p) { return 'tel:' + String(p || '').replace(/[^\d+]/g, ''); }
+
+  // ---- render the band ----
+  function renderBand() {
+    if (!alerts.length) { band.style.display = 'none'; band.innerHTML = ''; setTitle(0); return; }
+    var acts = actItems(), waits = alerts.filter(function (a) { return a.state !== 'act'; });
+    band.style.display = '';
+    band.classList.toggle('amber-only', !acts.length);
+    var next = minsToNext();
+    var popOpen = $('paModal').classList.contains('show');
+    band.innerHTML = '<div class="pa-band-head"><span class="pa-ico">' + WARN_SVG + '</span><h3>' +
+      (acts.length ? acts.length + ' order' + (acts.length > 1 ? 's' : '') + ' ready – the customer must pay before dispatch'
+                   : 'Payment for dispatch – waiting on others') + '</h3>' +
+      (acts.length && next !== null && next > 0 && !popOpen ? '<span class="pa-next">Pops up again in ' + next + ' min</span>' : '') + '</div>' +
+      alerts.map(function (a) {
+        var act = a.state === 'act';
+        var why = act ? (a.declinedBy ? 'Admin ' + a.declinedBy + ' declined dispatch without payment – collect ' + inr(a.balanceDue)
+                                      : 'Collect ' + inr(a.balanceDue) + ' – Ops is holding the goods')
+                      : (a.waitingOn === 'admin' ? 'Waiting for the admin’s decision (' + a.requestId + ')'
+                                                 : 'Waiting for Accounts to verify the payment');
+        return '<div class="pa-row ' + (act ? 'act' : 'wait') + '"><div style="min-width:0;">' +
+          '<div class="pa-name">' + esc(a.institution) + ' <span class="faint" style="font-size:12px;font-weight:400;">' + esc(a.trackerId) + '</span>' +
+            (a.coverNote ? ' <span class="chip cover">' + esc(a.coverNote) + '</span>' : '') + '</div>' +
+          '<div class="pa-sub"><span class="pa-why">' + esc(why) + '</span> · ' + esc(ageText(a)) + '</div></div>' +
+          '<div class="pa-btns">' + (act ? '<button class="btn sm danger" type="button" data-pa-act="' + esc(a.trackerId) + '">Act now</button>' : '') +
+          '<button class="btn sm" type="button" data-pa-open="' + esc(a.trackerId) + '">Open order</button></div></div>';
+      }).join('');
+    setTitle(acts.length);
+  }
+  band.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-pa-act],[data-pa-open]') : null;
+    if (!t) return;
+    if (t.hasAttribute('data-pa-act')) showPopup(t.getAttribute('data-pa-act'), false);
+    else C.openOrder(t.getAttribute('data-pa-open'));
+  });
+  function setTitle(n) { document.title = n ? '(' + n + ') Payment needed – ' + baseTitle : baseTitle; }
+
+  // ---- the pop-up ----
+  function renderPopup(focusId) {
+    var acts = actItems();
+    if (!acts.length) { closePopup(false); return; }
+    $('paLead').textContent = acts.length === 1 ? 'Ops has the goods ready, but this customer still owes money. Call them now.'
+      : 'Ops has the goods ready for ' + acts.length + ' orders, but the customers still owe money. Call them now.';
+    $('paFootNote').textContent = 'Closing this keeps the orders pinned at the top; it pops up again in ' + repopMin + ' minutes until you act.';
+    $('paBody').innerHTML = acts.map(function (a) {
+      var id = esc(a.trackerId);
+      return '<div class="pa-card" data-id="' + id + '">' +
+        '<div class="pa-top"><div style="min-width:0;"><div class="pa-cust">' + esc(a.institution) + '</div>' +
+          '<div class="pa-meta">' + id + (a.priority !== 'Normal' ? ' · ' + esc(a.priority) + ' priority' : '') + ' · order ' + inr(a.total) + '</div>' +
+          '<div class="pa-meta">' + esc(ageText(a)) + '</div>' +
+          (a.coverNote ? '<div class="pa-meta" style="color:var(--amber);">' + esc(a.coverNote) + '</div>' : '') + '</div>' +
+          '<div class="pa-due"><div class="l">Balance due</div><div class="v">' + inr(a.balanceDue) + '</div></div></div>' +
+        (a.phone ? '<a class="pa-call" href="' + esc(telHref(a.phone)) + '">' + PHONE_SVG + 'Call ' + esc(a.phone) + '</a>' : '') +
+        (a.declinedBy ? '<div class="pa-decl">Admin ' + esc(a.declinedBy) + ' declined dispatching without payment – the customer has to pay first.</div>' : '') +
+        '<div class="pa-choose">' +
+          '<button class="btn primary sm" type="button" data-f="paid">Customer has paid – tell Accounts</button>' +
+          '<button class="btn sm" type="button" data-f="nopay">Proceed without payment – ask admin</button>' +
+          '<button class="btn ghost sm" type="button" data-f="open">Open order</button></div>' +
+        '<div class="pa-form" data-form="paid"><div class="lbl">Tell Accounts to verify now</div>' +
+          '<input class="inp" type="text" data-in="utr" placeholder="UTR / bank reference (optional)">' +
+          '<input class="inp" type="text" data-in="note" placeholder="Note for Accounts (optional), e.g. paid by NEFT this morning">' +
+          '<div class="row"><button class="btn primary sm" type="button" data-send="paid">Send to Accounts</button></div></div>' +
+        '<div class="pa-form" data-form="nopay"><div class="lbl">Why can it go before the customer pays? (the admin decides)</div>' +
+          '<input class="inp" type="text" data-in="reason" placeholder="e.g. Known to the director, pays on installation">' +
+          '<div class="row"><button class="btn sm" type="button" data-send="nopay">Send to the admin</button></div></div>' +
+        '<div class="err" data-err></div></div>';
+    }).join('');
+    if (focusId) {
+      var c = $('paBody').querySelector('.pa-card[data-id="' + CSS.escape(focusId) + '"]');
+      if (c) setTimeout(function () { c.scrollIntoView({ block: 'nearest' }); }, 30);
+    }
+  }
+  function showPopup(focusId, auto) {
+    if (!actItems().length) return;
+    renderPopup(focusId);
+    var m = $('paModal');
+    if (!m.classList.contains('show')) {
+      var ae = document.activeElement;
+      if (ae && ae.blur && ae !== document.body) ae.blur(); // so typing doesn't carry on into a hidden form
+      m.classList.add('show');
+      if (auto) chime();
+    }
+    renderBand();
+  }
+  function closePopup(remember) {
+    if (remember) dismissAll();
+    $('paModal').classList.remove('show');
+    renderBand();
+  }
+  $('paLater').addEventListener('click', function () { closePopup(true); });
+  // Clicking the dim background or Esc = "remind me later" too, never a silent dismiss.
+  $('paModal').addEventListener('click', function (e) { if (e.target === $('paModal')) closePopup(true); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('paModal').classList.contains('show')) closePopup(true); });
+
+  $('paBody').addEventListener('click', function (e) {
+    var card = e.target.closest ? e.target.closest('.pa-card') : null;
+    if (!card) return;
+    var id = card.getAttribute('data-id');
+    var f = e.target.closest('[data-f]'), s = e.target.closest('[data-send]');
+    if (f) {
+      var which = f.getAttribute('data-f');
+      if (which === 'open') { closePopup(true); C.openOrder(id); return; }
+      C.each(card.querySelectorAll('.pa-form'), function (x) { x.classList.toggle('show', x.getAttribute('data-form') === which && !x.classList.contains('show')); });
+      var first = card.querySelector('.pa-form.show .inp'); if (first) first.focus();
+      return;
+    }
+    if (s) {
+      var err = card.querySelector('[data-err]'); C.hideEl(err);
+      var val = function (k) { var el = card.querySelector('[data-in="' + k + '"]'); return el ? el.value.trim() : ''; };
+      var kind = s.getAttribute('data-send'), fn, args;
+      if (kind === 'paid') { fn = 'creCustomerSaysPaid'; args = { trackerId: id, utr: val('utr'), note: val('note') }; }
+      else {
+        if (!val('reason')) { C.showErr(err, 'Write the reason for the admin.'); return; }
+        fn = 'creProceedWithoutPayment'; args = { trackerId: id, reason: val('reason') };
+      }
+      C.busy(s, 'Sending…');
+      var r = authRun()
+        .withSuccessHandler(function () {
+          card.innerHTML = '<div class="note info" style="margin:0;">' + esc(kind === 'paid' ? 'Accounts has been told to verify the payment for ' + id + '.'
+            : 'Sent to the admin. If approved, ' + id + ' goes back to Ops for the gate pass.') + '</div>';
+          C.refreshAfterAction();
+          setTimeout(loadAlerts, 2500); // long enough to read the confirmation
+        })
+        .withFailureHandler(function (x) { C.unbusy(s); C.showErr(err, C.errText(x)); });
+      r[fn](args);
+    }
+  });
+
+  // A short two-tone chime when it pops up on its own (browsers may block it before the first click -- harmless).
+  function chime() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
+      var ctx = chime.ctx || (chime.ctx = new Ctx());
+      [880, 660].forEach(function (f, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * 0.18;
+        o.frequency.value = f; o.type = 'sine';
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+        o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.17);
+      });
+    } catch (e) {}
+  }
+
+  // ---- loading + the 30-minute clock ----
+  function check() {
+    if ($('paModal').classList.contains('show')) { renderPopup(null); renderBand(); return; }
+    if (!document.hidden && dueItems().length) showPopup(null, true);
+    else renderBand();
+  }
+  function loadAlerts() {
+    authRun()
+      .withSuccessHandler(function (res) {
+        res = res || {};
+        alerts = res.items || [];
+        if (res.repopMinutes) repopMin = res.repopMinutes;
+        check();
+      })
+      .withFailureHandler(function () { /* keep the last list; the minute reload tries again */ })
+      .getCrePayAlerts();
+  }
+  setInterval(function () { if (window.ICF_STAFF && alerts.length) check(); }, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && window.ICF_STAFF) check(); });
+
+  window.ICF_PAY_ALERTS_LOAD = loadAlerts; // cre_beta's refreshAfterAction calls this after any order action
+  var prevReload = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () { if (prevReload) prevReload(); loadAlerts(); };
+  var prevClear = window.ICF_CLEAR;
+  window.ICF_CLEAR = function () {
+    if (prevClear) prevClear();
+    alerts = []; $('paModal').classList.remove('show'); renderBand();
+  };
+  loadAlerts(); // queued until sign-in, like the page's own first loads
+})();
+</script>

@@ -1,0 +1,283 @@
+<!--
+  My performance -- the CRE's own figures for a chosen period (1 Dec 2026, Hari).
+  Its own tab on the CRE page (rail button "My performance", view-perf in
+  cre_beta.html). Pulled in after cre_beta's script; uses window.ICF_CRE.
+  Server side: getCrePerformance in CreDash.gs. Loads only when the tab is
+  opened (and again on the minute reload while it's on screen).
+-->
+<style>
+  .pf-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+  .pf-presets { display: inline-flex; border: 1px solid var(--border-2); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
+  .pf-presets button { height: 32px; padding: 0 12px; border: none; border-right: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .pf-presets button:last-child { border-right: none; }
+  .pf-presets button.on { background: var(--surface-3); color: var(--text); }
+  .pf-custom { display: none; gap: 6px; align-items: center; }
+  .pf-custom.show { display: inline-flex; }
+  .pf-custom .inp { height: 32px; width: 150px; }
+  .pf-period { font-size: 12.5px; color: var(--text-2); margin-left: auto; }
+  .pf-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .pf-kpi { padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .pf-kpi .l { font-size: 12px; color: var(--text-2); font-weight: 600; }
+  .pf-kpi .v { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .pf-kpi .d { font-size: 12px; margin-top: 3px; color: var(--text-3); }
+  .pf-kpi .d .up { color: var(--teal); font-weight: 700; }
+  .pf-kpi .d .down { color: var(--red); font-weight: 700; }
+  .pf-kpi .rk { display: inline-block; margin-top: 8px; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--grey-bg); color: var(--text-2); }
+  .pf-kpi .rk.top { background: rgba(109,184,81,0.16); color: var(--leaf); }
+  .pf-chart { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px 10px; margin-bottom: 14px; position: relative; }
+  .pf-chart h4, .pf-card h4 { margin: 0; font-size: 14px; font-weight: 600; }
+  .pf-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-2); margin-top: 4px; }
+  .pf-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .pf-svg { width: 100%; height: 210px; display: block; margin-top: 8px; }
+  .pf-svg text { fill: var(--text-3); font-size: 10.5px; }
+  .pf-svg .grid { stroke: var(--border); stroke-width: 1; }
+  .pf-svg .hit { fill: transparent; cursor: default; }
+  .pf-svg .hit:hover { fill: var(--surface-2); }
+  .pf-tip { position: absolute; pointer-events: none; display: none; background: var(--surface-3); border: 1px solid var(--border-2); border-radius: 7px; padding: 7px 10px; font-size: 12px; box-shadow: var(--pop-shadow); white-space: nowrap; z-index: 5; }
+  .pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .pf-card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 14px 16px; }
+  .pf-card .sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+  .pf-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; margin-top: 12px; font-size: 13px; }
+  .pf-kv .k { color: var(--text-2); }
+  .pf-kv .v { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .pf-kv .v.red { color: var(--red); }
+  .pf-kv .v.amber { color: var(--amber); }
+  .pf-kv .sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 3px 0; }
+  .pf-kv .h { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); font-weight: 600; margin-top: 4px; }
+  .pf-list { margin-top: 6px; font-size: 12.5px; }
+  .pf-list .r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 4px 0; }
+  .pf-list .r .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pf-list .r .m { color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .pf-note { font-size: 11.5px; color: var(--text-3); margin-top: 12px; }
+  @media (max-width: 1000px) { .pf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pf-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .pa-row { grid-template-columns: 1fr; } .pf-period { margin-left: 0; width: 100%; } }
+</style>
+<script>
+(function () {
+  'use strict';
+  var C = window.ICF_CRE;
+  if (!C) { if (window.ICF_BETA_ERR) window.ICF_BETA_ERR('cre_perf: the CRE page helpers are missing.'); return; }
+  var $ = C.$, esc = C.esc;
+  var view = $('view-perf');
+  if (!view) return;
+
+  var S1 = { dark: '#5aa83f', light: '#3f8f3a' }, S2 = { dark: '#4f8fe6', light: '#2a64c8' }; // validated pair (dataviz validator, both modes)
+  function themeCol(c) { return document.documentElement.getAttribute('data-theme') === 'light' ? c.light : c.dark; }
+
+  view.innerHTML =
+    '<div class="page-head"><div><h1 class="page-title">My performance</h1>' +
+      '<div class="page-sub" id="pfSub">What you achieved in the period you pick.</div></div></div>' +
+    '<div class="pf-controls">' +
+      '<select class="inp tb-select" id="pfCre" style="display:none;" title="CRE"></select>' +
+      '<div class="pf-presets" id="pfPresets">' +
+        '<button type="button" data-p="month" class="on">This month</button><button type="button" data-p="lastmonth">Last month</button>' +
+        '<button type="button" data-p="30">Last 30 days</button><button type="button" data-p="quarter">This quarter</button>' +
+        '<button type="button" data-p="fy">This financial year</button><button type="button" data-p="custom">Custom</button></div>' +
+      '<div class="pf-custom" id="pfCustom"><input class="inp" type="date" id="pfFrom"><span class="faint">to</span><input class="inp" type="date" id="pfTo">' +
+        '<button class="btn sm" type="button" id="pfGo">Show</button></div>' +
+      '<span class="pf-period" id="pfPeriod"></span></div>' +
+    '<div id="pfOut"><div class="loading">Loading your figures…</div></div>';
+
+  var preset = 'month', loaded = false, last = null, reqSeq = 0;
+  try { preset = localStorage.getItem('icf_cre_perf_preset') || 'month'; } catch (e) {}
+  if (preset === 'custom') preset = 'month';
+
+  function ymd(d) { var x = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return x.toISOString().slice(0, 10); }
+  function rangeFor(p) {
+    var now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    if (p === 'lastmonth') return [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))];
+    if (p === '30') return [ymd(new Date(y, m, now.getDate() - 29)), ymd(now)];
+    if (p === 'quarter') { // Indian financial quarters: Apr-Jun, Jul-Sep, Oct-Dec, Jan-Mar
+      var qs = Math.floor(m / 3) * 3; return [ymd(new Date(y, qs, 1)), ymd(now)];
+    }
+    if (p === 'fy') return [ymd(new Date(m >= 3 ? y : y - 1, 3, 1)), ymd(now)];
+    return [ymd(new Date(y, m, 1)), ymd(now)];
+  }
+  function setPreset(p) {
+    preset = p;
+    try { if (p !== 'custom') localStorage.setItem('icf_cre_perf_preset', p); } catch (e) {}
+    C.each($('pfPresets').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-p') === p); });
+    $('pfCustom').classList.toggle('show', p === 'custom');
+    if (p === 'custom') {
+      if (!$('pfFrom').value) { var r = rangeFor('month'); $('pfFrom').value = r[0]; $('pfTo').value = r[1]; }
+      return;
+    }
+    load();
+  }
+  C.each($('pfPresets').querySelectorAll('button'), function (b) { b.addEventListener('click', function () { setPreset(b.getAttribute('data-p')); }); });
+  $('pfGo').addEventListener('click', load);
+  $('pfCre').addEventListener('change', load);
+  C.each($('pfPresets').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.getAttribute('data-p') === preset); });
+
+  function load() {
+    var r = preset === 'custom' ? [$('pfFrom').value, $('pfTo').value] : rangeFor(preset);
+    if (!r[0] || !r[1]) return;
+    var seq = ++reqSeq;
+    if (!last) $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
+    else $('pfOut').style.opacity = '0.55';
+    authRun()
+      .withSuccessHandler(function (d) { if (seq !== reqSeq) return; loaded = true; last = d; $('pfOut').style.opacity = ''; render(d); })
+      .withFailureHandler(function (e) { if (seq !== reqSeq) return; $('pfOut').style.opacity = ''; $('pfOut').innerHTML = '<div class="err show">' + esc(C.errText(e)) + '</div>'; })
+      .getCrePerformance({ from: r[0], to: r[1], staffCode: $('pfCre').value || '' });
+  }
+
+  // ---- formatting ----
+  function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+  function inrShort(n) {
+    n = Number(n) || 0;
+    if (n >= 1e7) return '₹' + (n / 1e7).toFixed(n >= 1e8 ? 0 : 1) + ' Cr';
+    if (n >= 1e5) return '₹' + (n / 1e5).toFixed(n >= 1e6 ? 0 : 1) + ' L';
+    if (n >= 1e3) return '₹' + Math.round(n / 1e3) + 'k';
+    return '₹' + Math.round(n);
+  }
+  function fmtDate(s) { var p = String(s || '').split('-'); var M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return p.length === 3 ? Number(p[2]) + ' ' + M[Number(p[1]) - 1] + ' ' + p[0] : s; }
+  function delta(cur, prev, money) {
+    if (!prev && !cur) return '<span>Same as the previous period (none)</span>';
+    if (!prev) return '<span class="up">New</span> · nothing in the previous period';
+    var pct = Math.round((cur - prev) / prev * 100);
+    var cls = pct > 0 ? 'up' : pct < 0 ? 'down' : '';
+    return '<span class="' + cls + '">' + (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct) + '%</span> vs ' + (money ? inr(prev) : prev) + ' before';
+  }
+  function rank(r, what) {
+    if (!r || r.of < 2) return '';
+    return '<span class="rk' + (r.rank === 1 ? ' top' : '') + '">' + (r.rank === 1 ? '★ ' : '') + '#' + r.rank + ' of ' + r.of + ' CREs ' + what + '</span>';
+  }
+  // Working hours here = hours on working days (Sundays and holidays don't count; a working day is all 24 h) -- same clock as the reminders.
+  function hrs(h) {
+    if (h === null || h === undefined) return '–';
+    if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min';
+    if (h < 24) return Math.round(h) + ' h';
+    var d = Math.round(h / 24 * 10) / 10;
+    return d + ' working day' + (d === 1 ? '' : 's');
+  }
+  function days(d) { return d === null || d === undefined ? '–' : (Math.round(d * 10) / 10) + ' day' + (Math.round(d * 10) / 10 === 1 ? '' : 's'); }
+  function kv(k, v, cls) { return '<div class="k">' + esc(k) + '</div><div class="v' + (cls ? ' ' + cls : '') + '">' + v + '</div>'; }
+
+  // ---- chart: order value logged vs money collected, per day / week ----
+  function chartHtml(d) {
+    var s = d.series || [];
+    if (!s.length) return '';
+    var W = Math.max(320, Math.round((view.clientWidth || 900) - 34)), H = 210, padL = 52, padB = 24, padT = 8, plotH = H - padB - padT, plotW = W - padL - 6;
+    var max = 0; s.forEach(function (x) { max = Math.max(max, x.logged, x.collected); });
+    if (!max) return '<div class="pf-chart"><h4>Order value logged vs money collected</h4><div class="pf-note">Nothing logged or collected in this period yet.</div></div>';
+    var step = Math.pow(10, Math.floor(Math.log10(max))), nice = Math.ceil(max / step) * step;
+    if (nice / step > 5) step *= 2;
+    var ticks = []; for (var t = 0; t <= nice + 1e-9; t += step) ticks.push(t);
+    var slot = plotW / s.length, bw = Math.max(2, Math.min(18, (slot - 4) / 2 - 1));
+    var c1 = themeCol(S1), c2 = themeCol(S2);
+    function y(v) { return padT + plotH - (v / nice) * plotH; }
+    function bar(x, v, col) {
+      if (!v) return '';
+      var top = y(v), h = padT + plotH - top, r = Math.min(4, bw / 2, h);
+      // rounded at the data end only, flat on the baseline
+      return '<path fill="' + col + '" d="M' + x + ',' + (padT + plotH) + 'V' + (top + r) + 'Q' + x + ',' + top + ' ' + (x + r) + ',' + top +
+        'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + top + ' ' + (x + bw) + ',' + (top + r) + 'V' + (padT + plotH) + 'Z"/>';
+    }
+    var labelEvery = Math.ceil(s.length / Math.max(3, Math.floor(plotW / 70)));
+    var svg = '<svg class="pf-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Order value logged and money collected per ' + (d.seriesByWeek ? 'week' : 'day') + '">';
+    ticks.forEach(function (t) { svg += '<line class="grid" x1="' + padL + '" x2="' + W + '" y1="' + y(t) + '" y2="' + y(t) + '"/><text x="' + (padL - 6) + '" y="' + (y(t) + 3.5) + '" text-anchor="end">' + inrShort(t) + '</text>'; });
+    s.forEach(function (x, i) {
+      var x0 = padL + i * slot, mid = x0 + slot / 2;
+      svg += '<rect class="hit" data-i="' + i + '" x="' + x0 + '" y="' + padT + '" width="' + slot + '" height="' + plotH + '"/>';
+      svg += bar(mid - bw - 1, x.logged, c1) + bar(mid + 1, x.collected, c2);
+      if (i % labelEvery === 0) svg += '<text x="' + mid + '" y="' + (H - 7) + '" text-anchor="middle">' + esc(x.label) + '</text>';
+    });
+    svg += '</svg>';
+    return '<div class="pf-chart" id="pfChart"><h4>Order value logged vs money collected</h4>' +
+      '<div class="pf-legend"><span><i style="background:' + c1 + '"></i>Order value logged</span><span><i style="background:' + c2 + '"></i>Money collected (verified by Accounts)</span>' +
+      '<span class="faint">per ' + (d.seriesByWeek ? 'week' : 'day') + '</span></div>' + svg + '<div class="pf-tip" id="pfTip"></div></div>';
+  }
+  function wireChart(d) {
+    var box = $('pfChart'); if (!box) return;
+    var tip = $('pfTip');
+    C.each(box.querySelectorAll('.hit'), function (h) {
+      h.addEventListener('mousemove', function (e) {
+        var x = d.series[Number(h.getAttribute('data-i'))];
+        tip.innerHTML = '<b>' + esc(x.label) + '</b><br>Logged ' + inr(x.logged) + '<br>Collected ' + inr(x.collected);
+        var r = box.getBoundingClientRect();
+        tip.style.display = 'block';
+        var left = e.clientX - r.left + 12; if (left + tip.offsetWidth > r.width) left = e.clientX - r.left - tip.offsetWidth - 12;
+        tip.style.left = left + 'px'; tip.style.top = (e.clientY - r.top - 10) + 'px';
+      });
+      h.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+    });
+  }
+
+  function render(d) {
+    var sa = d.sales, co = d.collections, fu = d.fulfilment, re = d.responsiveness;
+    if (d.canPick) {
+      var sel = $('pfCre'); sel.style.display = '';
+      if (sel.options.length !== d.cres.length) sel.innerHTML = d.cres.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.name) + '</option>'; }).join('');
+      sel.value = d.cre.code;
+    }
+    $('pfSub').textContent = (d.canPick ? d.cre.name + ' – what they' : 'What you') + ' achieved in the period you pick. Compared with the ' + d.days + ' day' + (d.days === 1 ? '' : 's') + ' before it.';
+    $('pfPeriod').textContent = fmtDate(d.from) + ' – ' + fmtDate(d.to) + ' · updated ' + d.asOf;
+
+    var types = Object.keys(sa.types || {}).map(function (k) { return k + ' ' + sa.types[k]; }).join(' · ');
+    var html = '<div class="pf-kpis">' +
+      '<div class="pf-kpi"><div class="l">Order value logged</div><div class="v">' + inr(sa.value) + '</div><div class="d">' + delta(sa.value, sa.prevValue, true) + '</div>' + rank(re.rankValue, 'by value') + '</div>' +
+      '<div class="pf-kpi"><div class="l">Orders logged</div><div class="v">' + sa.orders + '</div><div class="d">' + delta(sa.orders, sa.prevOrders) + '</div>' + rank(re.rankOrders, 'by orders') + '</div>' +
+      '<div class="pf-kpi"><div class="l">Money collected</div><div class="v">' + inr(co.collected) + '</div><div class="d">' + delta(co.collected, co.prevCollected, true) + '</div>' + rank(re.rankCollected, 'by collections') + '</div>' +
+      '<div class="pf-kpi"><div class="l">Orders dispatched</div><div class="v">' + fu.dispatched + '</div><div class="d">' + delta(fu.dispatched, fu.prevDispatched) + '</div></div>' +
+      '</div>' + chartHtml(d) + '<div class="pf-grid">';
+
+    // Sales
+    html += '<div class="pf-card"><h4>Sales</h4><div class="sub">Orders you logged in the period</div><div class="pf-kv">' +
+      kv('Orders logged', sa.orders) + kv('Order value', inr(sa.value)) + kv('Average order', inr(sa.avgOrder)) +
+      (types ? kv('Order types', esc(types)) : '') +
+      (sa.cancelledOrders ? kv('Logged, later cancelled', sa.cancelledOrders, 'amber') : '') + '</div>' +
+      (sa.topProducts.length ? '<div class="pf-kv"><div class="h">Top products</div></div><div class="pf-list">' + sa.topProducts.map(function (p) {
+        return '<div class="r"><span class="n">' + esc(p.name) + '</span><span class="m">' + p.qty + ' unit' + (p.qty === 1 ? '' : 's') + ' · ' + p.orders + ' order' + (p.orders === 1 ? '' : 's') + '</span></div>'; }).join('') + '</div>' : '') +
+      (sa.topStates.length ? '<div class="pf-kv"><div class="h">Top states</div></div><div class="pf-list">' + sa.topStates.map(function (p) {
+        return '<div class="r"><span class="n">' + esc(p.name) + '</span><span class="m">' + inr(p.value) + ' · ' + p.orders + ' order' + (p.orders === 1 ? '' : 's') + '</span></div>'; }).join('') + '</div>' : '') +
+      '</div>';
+
+    // Collections
+    html += '<div class="pf-card"><h4>Collections</h4><div class="sub">Payments Accounts verified on your orders</div><div class="pf-kv">' +
+      kv('Money collected', inr(co.collected)) + kv('Payments verified', co.payments) + kv('Orders fully paid off', co.cleared) +
+      '<div class="h">Right now</div>' +
+      kv('Balance outstanding', inr(co.outstanding) + ' · ' + co.outstandingOrders + ' order' + (co.outstandingOrders === 1 ? '' : 's'), co.outstanding ? 'amber' : '') +
+      kv('…of which already dispatched', inr(co.dispatchedUnpaid) + ' · ' + co.dispatchedUnpaidOrders, co.dispatchedUnpaid ? 'red' : '') +
+      kv('Follow-up dates passed', co.followUpsOverdue, co.followUpsOverdue ? 'red' : '') + '</div>' +
+      '<div class="pf-note">Flipkart orders are settled monthly by Accounts, so they aren’t counted as collections here.</div></div>';
+
+    // Fulfilment
+    html += '<div class="pf-card"><h4>Fulfilment</h4><div class="sub">Your orders that moved in the period</div><div class="pf-kv">' +
+      kv('Dispatched', fu.dispatched) + kv('Delivered', fu.delivered) +
+      kv('Dispatch → delivery marked', days(fu.avgDaysToDelivered)) +
+      kv('Cancellations approved', fu.cancellations, fu.cancellations ? 'amber' : '') + kv('Returns raised', fu.returns, fu.returns ? 'amber' : '') +
+      '<div class="h">Right now</div>' +
+      kv('Waiting for your delivery update', fu.awaitingUpdate, fu.awaitingUpdate ? 'amber' : '') +
+      kv('…dispatched over 3 days ago', fu.overdueUpdate, fu.overdueUpdate ? 'red' : '') + '</div></div>';
+
+    // Responsiveness
+    html += '<div class="pf-card"><h4>Responsiveness</h4><div class="sub">How quickly things move once they’re with you</div><div class="pf-kv">' +
+      kv('“Collect payment” asks from Ops', re.payAsks) +
+      kv('Average time to act on them', hrs(re.reactAvgHours), re.reactAvgHours > 24 ? 'red' : '') +
+      kv('Acted on within a working day', re.payAsks ? re.reactWithinDay + ' of ' + re.payAsks : '–') +
+      kv('Goods waited for payment (dispatched orders)', re.payHoldOrders ? days(re.avgDaysWaitingForPay) + ' avg · ' + re.payHoldOrders + ' order' + (re.payHoldOrders === 1 ? '' : 's') : '–') +
+      '<div class="h">Right now</div>' +
+      kv('Goods ready, waiting for payment', re.waitingForPayNow + (re.waitingForPayNow ? ' · oldest ' + re.oldestWaitDays + ' working day' + (re.oldestWaitDays === 1 ? '' : 's') : ''), re.waitingForPayNow ? 'red' : '') +
+      kv('Follow-up dates passed', re.followUpsOverdue, re.followUpsOverdue ? 'red' : '') + '</div>' +
+      '<div class="pf-note">“Time to act” counts the time (Sundays and holidays left out) from Ops asking you to collect payment until you tell Accounts the customer paid, ask the admin, or the payment is recorded. Asks still open count up to now.</div></div>';
+
+    html += '</div>';
+    $('pfOut').innerHTML = html;
+    wireChart(d);
+  }
+
+  var rsT = null;
+  window.addEventListener('resize', function () { if (!last || !view.classList.contains('show')) return; clearTimeout(rsT); rsT = setTimeout(function () { render(last); }, 200); });
+
+  // Load when the tab is opened; refresh with the page's minute reload only while it's on screen.
+  $('railPerf').addEventListener('click', function () { if (!loaded) setPreset(preset); });
+  var prevReload = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () { if (prevReload) prevReload(); if (loaded && view.classList.contains('show')) load(); };
+  var prevClear = window.ICF_CLEAR;
+  window.ICF_CLEAR = function () {
+    if (prevClear) prevClear();
+    loaded = false; last = null; $('pfCre').innerHTML = ''; $('pfCre').style.display = 'none';
+    $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
+  };
+})();
+</script>

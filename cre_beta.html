@@ -612,6 +612,9 @@
     <button class="rail-btn" data-view="requests" type="button">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 4 3 8l4 4"/><path d="M3 8h13"/><path d="m17 20 4-4-4-4"/><path d="M21 16H8"/></svg>
       <span class="count" id="railReqCount" style="display:none;">0</span><span class="rail-tip">Requests</span></button>
+    <button class="rail-btn" data-view="perf" type="button" id="railPerf">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20h18"/><path d="M6 16v-5M11 16V7M16 16v-8M21 4l-5 4-5-3-5 4"/></svg>
+      <span class="rail-tip">My performance</span></button>
     <button class="rail-btn" data-view="newpo" type="button" id="railNewPo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/></svg>
       <span class="draft-dot"></span><span class="rail-tip">New PO</span></button>
@@ -714,6 +717,9 @@
       <button class="side-tab" type="button" id="sideShow" title="Show At a glance and Payments">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>At a glance</button>
     </section>
+
+    <!-- =================== MY PERFORMANCE (1 Dec 2026) -- filled by cre_perf.html =================== -->
+    <section class="view" id="view-perf"></section>
 
     <!-- =================== PAYMENTS =================== -->
     <section class="view" id="view-payments">
@@ -1574,7 +1580,7 @@
         })
         .findOrders(id);
     }
-    function refreshAfterAction() { loadActionList(); loadCreSummary(); loadMyOrders(); loadApprovals(); loadPendingPayments(); if (typeof loadPaymentRequests === 'function') loadPaymentRequests(); }
+    function refreshAfterAction() { loadActionList(); loadCreSummary(); loadMyOrders(); loadApprovals(); loadPendingPayments(); if (typeof loadPaymentRequests === 'function') loadPaymentRequests(); if (window.ICF_PAY_ALERTS_LOAD) window.ICF_PAY_ALERTS_LOAD(); }
 
     function showOrderInDrawer(order) {
       if (!drawerOpen || drawerId !== order.trackerId) openDrawerShell(order.trackerId);
@@ -2645,6 +2651,8 @@
   })();
   </script>
   <?!= include('orders_cre'); ?>
+  <?!= include('cre_alerts'); ?>
+  <?!= include('cre_perf'); ?>
   <?!= include('induction_cre'); ?>
 </body>
 </html>

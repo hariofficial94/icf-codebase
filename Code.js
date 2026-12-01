@@ -3329,6 +3329,11 @@ function apiMap_() {
     var extraDel = deleteRecordsApiMap_();
     for (var kDel in extraDel) map[kDel] = extraDel[kDel];
   }
+  // CRE page: payment-at-dispatch pop-up + My performance tab (1 Dec 2026) -- CreDash.gs.
+  if (typeof creDashApiMap_ === 'function') {
+    var extraCd = creDashApiMap_();
+    for (var kCd in extraCd) map[kCd] = extraCd[kCd];
+  }
   return map;
 }
 
