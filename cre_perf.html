@@ -123,9 +123,9 @@
       '<span class="pf-period" id="pfPeriod"></span></div>' +
     '<div id="pfOut"><div class="loading">Loading your figures…</div></div>';
 
-  var preset = 'month', cmp = null, loaded = false, last = null, reqSeq = 0, chartMode = 'cum';
-  try { preset = localStorage.getItem('icf_cre_perf_preset') || 'month'; chartMode = localStorage.getItem('icf_cre_perf_chart') || 'cum'; } catch (e) {}
-  if (preset === 'custom' || !AUTO_CMP[preset]) preset = 'month';
+  var preset = '30', cmp = null, loaded = false, last = null, reqSeq = 0, chartMode = 'cum';
+  try { preset = localStorage.getItem('icf_cre_perf_preset') || '30'; chartMode = localStorage.getItem('icf_cre_perf_chart') || 'cum'; } catch (e) {}
+  if (preset === 'custom' || !AUTO_CMP[preset]) preset = '30'; // Last 30 days by default: early in a month, "This month" is nearly empty for everyone
 
   function ymd(d) { var x = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return x.toISOString().slice(0, 10); }
   function rangeFor(p) {
@@ -393,7 +393,7 @@
     }
     var cmpName = { prior: 'the ' + d.days + ' day' + (d.days === 1 ? '' : 's') + ' just before', week: 'the same dates last week',
                     month: 'the same dates last month', d90: 'the same dates 90 days earlier' }[d.compare];
-    $('pfSub').textContent = (d.canPick ? d.cre.name + ' – what they' : 'What you') + ' achieved in the period you pick, against ' + cmpName + '.';
+    $('pfSub').innerHTML = 'Figures for <b>' + esc(d.cre.name) + '</b> (' + esc(d.cre.code) + ') only – orders logged under this CRE’s code, compared with ' + esc(cmpName) + '.';
     $('pfPeriod').innerHTML = '<b>' + esc(fmtRange(d.from, d.to)) + '</b> vs ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '<br><span class="faint">updated ' + esc(d.asOf) + '</span>';
 
     function tile(label, cv, pv, f) {
@@ -446,6 +446,15 @@
   new MutationObserver(function () { if (last && view.classList.contains('show')) render(last); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
+  // A new sign-in (another CRE on the same computer, or after a session ran out) starts this tab
+  // over for whoever is signed in now, so one person's figures can never stay on screen for the next.
+  document.addEventListener('icf-signed-in', function () {
+    reqSeq++; loaded = false; last = null;
+    $('pfCre').innerHTML = ''; $('pfCre').style.display = 'none';
+    $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
+    if (view.classList.contains('show')) setPreset(preset);
+  });
+
   // Load when the tab is opened; refresh with the page's minute reload only while it's on screen.
   $('railPerf').addEventListener('click', function () { if (!loaded) setPreset(preset); });
   var prevReload = window.ICF_RELOAD;
@@ -453,7 +462,7 @@
   var prevClear = window.ICF_CLEAR;
   window.ICF_CLEAR = function () {
     if (prevClear) prevClear();
-    loaded = false; last = null; $('pfCre').innerHTML = ''; $('pfCre').style.display = 'none';
+    reqSeq++; loaded = false; last = null; $('pfCre').innerHTML = ''; $('pfCre').style.display = 'none';
     $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
   };
 })();

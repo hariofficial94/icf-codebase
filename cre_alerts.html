@@ -282,6 +282,8 @@
   setInterval(function () { if (window.ICF_STAFF && alerts.length) check(); }, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && window.ICF_STAFF) check(); });
 
+  // A new sign-in: forget the previous person's alerts straight away, then load this person's.
+  document.addEventListener('icf-signed-in', function () { alerts = []; $('paModal').classList.remove('show'); renderBand(); });
   window.ICF_PAY_ALERTS_LOAD = loadAlerts; // cre_beta's refreshAfterAction calls this after any order action
   var prevReload = window.ICF_RELOAD;
   window.ICF_RELOAD = function () { if (prevReload) prevReload(); loadAlerts(); };
