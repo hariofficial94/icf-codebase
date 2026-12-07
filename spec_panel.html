@@ -12,6 +12,10 @@
                                      and its products don't need one.
                                      opts.onChange() runs after any change.
                                      opts.title (default "Specification for the factory").
+                                     opts.readOnly = true: view only, even for someone
+                                     who could edit (the owner dashboard's lookup).
+                                     opts.onShown(visible) runs once the panel has loaded:
+                                     visible = false when there's nothing to show.
 -->
 <style>
   .spec-box { border: 1px solid var(--border-2, #d5dbe1); background: var(--surface, #fff); border-radius: var(--radius, 8px); padding: 10px 12px; }
@@ -62,7 +66,13 @@ window.ICF_SPEC = (function () {
   }
 
   function draw(el, s, opts) {
-    if (!s.needed && !s.description && !(s.files || []).length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+    if (!s.needed && !s.description && !(s.files || []).length) {
+      el.innerHTML = ''; el.style.display = 'none';
+      if (opts.onShown) opts.onShown(false);
+      return;
+    }
+    if (opts.readOnly) s.canEdit = false;
+    if (opts.onShown) opts.onShown(true);
     el.style.display = '';
     var files = s.files || [];
     var h = '<div class="spec-box"><div class="spec-h"><span class="spec-t">' + esc(opts.title || 'Specification for the factory') + '</span>' +

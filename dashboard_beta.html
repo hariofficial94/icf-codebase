@@ -444,6 +444,18 @@
     /* Director panel */
     .dir { border-color: var(--amber-bd); box-shadow: inset 3px 0 0 var(--amber); margin-bottom: 26px; display: none; }
     .dir.show { display: block; }
+    /* CRM PO / customer PO panel (docs_panel.html) in this page's look -- same as the CRE / Accounts beta pages */
+    .docs-box { margin-top: 0 !important; border: 1px solid var(--border) !important; background: var(--surface) !important; border-radius: var(--radius) !important; padding: 4px 12px 10px !important; }
+    .docs-box .docs-title { display: none; }
+    .docs-row { border-top: 1px solid var(--border) !important; padding: 9px 0 !important; }
+    .docs-row:first-of-type { border-top: none !important; }
+    .docs-row .docs-name { color: var(--text) !important; }
+    .docs-row .docs-state.ok { background: var(--teal-bg) !important; color: var(--teal) !important; }
+    .docs-row .docs-state.miss { background: var(--red-bg) !important; color: var(--red) !important; }
+    .docs-row .docs-state.opt { background: var(--grey-bg) !important; color: var(--grey) !important; }
+    .docs-row a.docs-open { background: var(--surface-3) !important; color: var(--text) !important; border: 1px solid var(--border-2); border-radius: 6px !important; }
+    .docs-row a.docs-open:hover { border-color: var(--leaf) !important; }
+    .docs-hint { color: var(--text-3) !important; }
     .dir-sub { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin: 14px 0 6px; }
     .dir-item { border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-top: 8px; background: var(--bg-2); font-size: 12.5px; }
     .dir-item .t { font-weight: 600; font-size: 13.5px; }
@@ -566,6 +578,8 @@
     })();
   </script>
   <?!= include('auth'); ?>
+  <?!= include('docs_panel'); ?>
+  <?!= include('spec_panel'); ?>
 
   <!-- =================== TOP BAR =================== -->
   <header class="topbar">
@@ -1730,8 +1744,27 @@
       $('orderTitle').textContent = id;
       $('orderSub').textContent = [o.institution, o.cre ? 'CRE: ' + o.cre : '', o.paymentTerms, o.id ? stageName(o) : ''].filter(Boolean).join(' · ');
       $('orderBody').innerHTML = '<div class="dir-sub" style="margin-top:0;">Order timeline</div><div id="oTl" class="faint">Loading…</div>' +
-        '<div class="dir-sub">Products</div><div id="oProd" class="faint">Loading…</div>';
+        '<div class="dir-sub">Products</div><div id="oProd" class="faint">Loading…</div>' +
+        // Dec 2026: the CRM PO, the customer's PO and (for made-to-order products such as the
+        // office container) the factory specification -- view only here; edits stay on the CRE page.
+        '<div class="dir-sub">Purchase orders</div><div id="oDocs" class="faint">Loading…</div>' +
+        '<div id="oSpecWrap" style="display:none;"><div class="dir-sub">Specification for the factory</div><div id="oSpec"></div></div>';
       $('orderModal').classList.add('show');
+      authRun()
+        .withSuccessHandler(function (o2) {
+          var el = $('oDocs'); if (!el || $('orderTitle').textContent !== id) return;
+          el.className = '';
+          el.innerHTML = (o2 && o2.docs && window.ICF_DOCS) ? ICF_DOCS.panel(o2.docs, { hint: 'Open / Print opens the file in Drive – use its printer icon (or Ctrl+P) to print.' })
+                                                            : '<span class="faint">No documents recorded.</span>';
+        })
+        .withFailureHandler(function (e) { var el = $('oDocs'); if (el) el.innerHTML = '<span class="t-red-text">' + esc(errText(e)) + '</span>'; })
+        .lookupOrder(id);
+      if (window.ICF_SPEC) {
+        // spec_panel hides the box itself when the order has no specification and its products don't need one.
+        ICF_SPEC.render($('oSpec'), id, { readOnly: true, title: 'From the CRE', onShown: function (visible) {
+          var w = $('oSpecWrap'); if (w && $('orderTitle').textContent === id) w.style.display = visible ? '' : 'none';
+        } });
+      }
       authRun()
         .withSuccessHandler(function (t) {
           var el = $('oTl'); if (!el || $('orderTitle').textContent !== id) return;
