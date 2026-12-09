@@ -3329,6 +3329,11 @@ function apiMap_() {
     var extraDel = deleteRecordsApiMap_();
     for (var kDel in extraDel) map[kDel] = extraDel[kDel];
   }
+  // Ops: orders not yet verified ("Coming up") + nudging Accounts (9 Dec 2026) -- OpsIncoming.gs.
+  if (typeof opsIncomingApiMap_ === 'function') {
+    var extraOi = opsIncomingApiMap_();
+    for (var kOi in extraOi) map[kOi] = extraOi[kOi];
+  }
   // CRE page: payment-at-dispatch pop-up + My performance tab (1 Dec 2026) -- CreDash.gs.
   if (typeof creDashApiMap_ === 'function') {
     var extraCd = creDashApiMap_();

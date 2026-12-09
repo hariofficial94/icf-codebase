@@ -157,6 +157,15 @@
     .tag.cut { background: var(--violet-bg); color: var(--violet); }
     .tag.fk { background: var(--fk-bg); color: var(--fk); }
     .tag.dacc { background: var(--violet-bg); color: var(--violet); }
+    /* Coming up (9 Dec 2026): logged, not verified -- look, plan, nudge Accounts; nothing else */
+    .card.incoming { border-left-color: var(--violet); }
+    .card .prods { margin-top: 8px; font-size: 13px; border-top: 1px dashed var(--border); padding-top: 7px; }
+    .card .prods div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+    .card .prods b { white-space: nowrap; }
+    .card .lock-note { font-size: 12px; color: var(--text-3, #888); margin-top: 8px; }
+    .card .nudged { font-size: 12px; color: var(--violet); font-weight: 600; margin-top: 6px; }
+    .btn.violet { background: var(--violet); color: #fff; border: none; }
+    .btn.violet:disabled { opacity: .55; cursor: default; }
     .card .acts { display: flex; gap: 8px; margin-top: 12px; }
     .btn { flex: 1; padding: 13px 12px; font-size: 15px; font-weight: 700; border-radius: 8px; border: none; cursor: pointer; background: var(--surface-3); color: var(--text); }
     .btn.green { background: var(--leaf-grad); color: var(--on-leaf); }
@@ -283,6 +292,7 @@
     var TAB = 'newOrders';
     var CURRENT = null;           // order open in the sheet
     var TABS = [
+      ['incoming', 'Coming up – with Accounts', 'Logged by the CRE, waiting for Accounts to verify the payment. Plan the delivery if you like, but don’t start: you can’t pick these up or print anything until Accounts verifies – then they move to New orders. If one is holding you up, tap “Nudge Accounts”.'],
       ['newOrders', 'New orders', 'Verified by Accounts and waiting for you. Pick it up here before you start – that records the time and prepares the PO.'],
       ['cancelled', 'Cancelled – clear out', 'The customer cancelled after you picked these up. Stop work, unload the goods and put them back, bin the Internal PO and the CRM PO printout – then tap “Cancelled order cleared”.'],
       ['inHand', 'In hand', 'Picked up. Vehicle orders: request the gate pass when ready. Courier orders: record the posting.'],
@@ -296,6 +306,7 @@
       ['myRequests', 'My requests', 'Standby requests you sent to the admin: waiting, approved, and any declined in the last 7 days.']
     ];
     var MYREQ = null; // { items, waiting, declinedRecent }
+    var INCOMING = null; // { items, cooldownMin } -- orders not verified yet (9 Dec 2026)
 
     function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function toast(text, bad) {
@@ -323,6 +334,10 @@
         .withFailureHandler(function () { MYREQ = null; })
         .getMyOpsRequests();
       authRun()
+        .withSuccessHandler(function (r) { INCOMING = r; if (Q) renderQueue(); })
+        .withFailureHandler(function () { /* keep the last list */ })
+        .getOpsIncoming();
+      authRun()
         .withSuccessHandler(function (q) { Q = q; renderQueue(); })
         .withFailureHandler(function (e) {
           document.getElementById('list').innerHTML = '<div class="empty">Could not load the queue: ' + esc(e.message) + '</div>';
@@ -332,11 +347,12 @@
 
     function renderQueue() {
       if (!Q) return;
+      Q.incoming = INCOMING ? INCOMING.items : [];
       renderFk();
       document.getElementById('notLive').classList.toggle('show', !Q.live);
       var s = Q.summary;
       var alertFor = { newOrders: s.newOverdue > 0, inHand: s.inHandOverdue > 0, late: (Q.late || []).length > 0, myRequests: !!(MYREQ && MYREQ.declinedRecent), cancelled: (Q.cancelled || []).length > 0 };
-      var quiet = { cancelled: true, siteHold: true, gatePass: true, dispatchedToday: true, standby: true, myRequests: true, readyPay: true, cleared: true };
+      var quiet = { incoming: true, cancelled: true, siteHold: true, gatePass: true, dispatchedToday: true, standby: true, myRequests: true, readyPay: true, cleared: true };
       var green = { cleared: (Q.cleared || []).length > 0 };
       document.getElementById('tabs').innerHTML = TABS.filter(function (t) {
         // Shown only while something sits there (13 Nov 2026): the old site-not-ready hold, and cancelled orders to clear.
@@ -365,9 +381,10 @@
       var items = Q[TAB] || [];
       var list = document.getElementById('list');
       if (!items.length) {
-        list.innerHTML = '<div class="empty">' + ({ newOrders: 'No new orders. All caught up.', late: 'Nothing late. Well done.', dispatchedToday: 'Nothing dispatched yet today.' }[TAB] || 'Nothing here.') + '</div>';
+        list.innerHTML = '<div class="empty">' + ({ incoming: 'Nothing waiting with Accounts.', newOrders: 'No new orders. All caught up.', late: 'Nothing late. Well done.', dispatchedToday: 'Nothing dispatched yet today.' }[TAB] || 'Nothing here.') + '</div>';
         return;
       }
+      if (TAB === 'incoming') { renderIncoming(items); return; }
       list.innerHTML = items.map(cardHtml).join('');
       Array.prototype.forEach.call(list.querySelectorAll('.card'), function (el) {
         var id = el.getAttribute('data-id');
@@ -600,6 +617,53 @@
         .fkMarkPacked({ trackerId: id });
     }
 
+    // ---------------- Coming up: logged, not verified (9 Dec 2026) ----------------
+    function nudgeLine(n) {
+      if (!n) return '';
+      return 'Accounts nudged by ' + n.by + ' at ' + n.at + (n.count > 1 ? ' (' + n.count + ' times)' : '') +
+        (n.againInMin > 0 ? ' – can nudge again in ' + n.againInMin + ' min' : '');
+    }
+    function incomingCard(c) {
+      var wait = c.hoursWaiting === null ? '' : 'Logged ' + c.loggedAt + ' – with Accounts ' + hoursText(c.hoursWaiting);
+      var canNudge = !c.locked && !(c.nudge && c.nudge.againInMin > 0);
+      return '<div class="card incoming' + (c.priority === 'High' ? ' high' : c.priority === 'Medium' ? ' medium' : '') + '" data-id="' + esc(c.trackerId) + '">' +
+        '<div class="row1"><div><div class="inst">' + esc(c.institution) +
+        (c.dispatchType === 'Courier' ? '<span class="tag">Courier</span>' : '') + (c.orderType === 'DACC' ? '<span class="tag dacc">DACC</span>' : '') +
+        '<span class="tag dacc">Not verified</span></div><div class="id">' + esc(c.trackerId) + '</div></div>' +
+        '<span class="badge' + (c.priority === 'High' ? ' high' : c.priority === 'Medium' ? ' medium' : '') + '">' + (c.priority === 'Normal' ? 'Normal' : c.priority.toUpperCase()) + '</span></div>' +
+        '<div class="meta">' + [c.location, c.requestedDelivery ? 'Wanted by ' + c.requestedDelivery + (dueText(c.daysUntilDelivery) ? ' (' + dueText(c.daysUntilDelivery) + ')' : '') : 'No delivery date given',
+          c.orderType === 'DACC' && c.daccTransporter ? 'DACC via ' + c.daccTransporter : '', c.creName ? 'CRE: ' + c.creName : ''].filter(Boolean).map(esc).join('<br>') + '</div>' +
+        (c.products.length ? '<div class="prods">' + c.products.map(function (p) { return '<div><span>' + esc(p.product) + '</span><b>Qty ' + esc(p.quantity) + '</b></div>'; }).join('') +
+          (c.hasSpec ? '<div><span style="color:var(--violet);">Has a factory specification – tap to read it</span></div>' : '') + '</div>' : '') +
+        (wait ? '<div class="wait">' + esc(wait) + '</div>' : '') +
+        (c.docsMissing ? '<div class="wait" style="color:var(--red);">Held up by the CRE: ' + esc(c.docsMissing) + ' not uploaded yet</div>' : '') +
+        (c.locked ? '<div class="lock-note">Waiting for the admin: ' + esc(c.locked) + '</div>' : '') +
+        (c.nudge ? '<div class="nudged">' + esc(nudgeLine(c.nudge)) + '</div>' : '') +
+        '<div class="acts"><button type="button" class="btn violet nudge"' + (canNudge ? '' : ' disabled') + '>' +
+          (c.docsMissing ? 'Nudge Accounts &amp; the CRE' : 'Nudge Accounts') + '</button></div></div>';
+    }
+    function renderIncoming(items) {
+      var list = document.getElementById('list');
+      list.innerHTML = items.map(incomingCard).join('');
+      Array.prototype.forEach.call(list.querySelectorAll('.card'), function (el) {
+        var id = el.getAttribute('data-id');
+        el.addEventListener('click', function (ev) { if (ev.target && ev.target.classList.contains('nudge')) return; openOrder(id); });
+        var b = el.querySelector('.nudge');
+        if (b) b.addEventListener('click', function (ev) { ev.stopPropagation(); nudgeAccounts(id, b); });
+      });
+    }
+    function nudgeAccounts(id, btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+      authRun()
+        .withSuccessHandler(function (r) {
+          toast('Accounts has been nudged about ' + r.trackerId + '.' + (r.docsMissing ? ' The CRE was told to upload the ' + r.docsMissing + '.' : ''));
+          loadQueue();
+          if (CURRENT && CURRENT.trackerId === r.trackerId) openOrder(r.trackerId);
+        })
+        .withFailureHandler(function (e) { toast(e.message, true); loadQueue(); })
+        .opsNudgeAccounts({ trackerId: id });
+    }
+
     function cardHtml(c) {
       var waitLine = '';
       if (TAB === 'newOrders') waitLine = 'Waiting ' + hoursText(c.hoursWaiting) + (c.overdue ? ' – OVERDUE' : '');
@@ -699,6 +763,12 @@
           ' (asked by ' + esc(o.pendingRequest.requestedByName) + '). Gate pass and posting are locked until then.</div>';
       }
 
+      if (o.status === 'Logged') {
+        var inc = (INCOMING && INCOMING.items || []).filter(function (x) { return x.trackerId === o.trackerId; })[0];
+        h += '<div class="panel"><h2>Not verified yet</h2><div class="hint" style="margin-top:0;">You can plan for this order, but you can’t pick it up or print anything until Accounts verifies the payment. Then it moves to New orders.</div>' +
+          (inc && inc.nudge ? '<div class="hint" style="color:var(--violet);font-weight:600;">' + esc(nudgeLine(inc.nudge)) + '</div>' : '') +
+          '<div class="acts" style="display:flex;margin-top:12px;"><button type="button" class="btn violet" id="nudgeBtn"' + (inc && inc.nudge && inc.nudge.againInMin > 0 ? ' disabled' : '') + '>Nudge Accounts</button></div></div>';
+      }
       // Priority stickers are Ops' job (Oct 2026): red for High, yellow for Medium, on the PO file.
       if (o.priority === 'High' || o.priority === 'Medium') {
         h += '<div class="sticker ' + o.priority.toLowerCase() + '">' + (o.priority === 'High' ? 'HIGH PRIORITY \u2013 put a RED sticker on the file' : 'MEDIUM PRIORITY \u2013 put a YELLOW sticker on the file') + '</div>';
@@ -866,6 +936,8 @@
     function hideErr(id) { var el = document.getElementById(id); if (el) el.classList.remove('show'); }
 
     function bindOrder(o) {
+      var nudgeBtn = document.getElementById('nudgeBtn');
+      if (nudgeBtn) nudgeBtn.addEventListener('click', function () { nudgeAccounts(o.trackerId, nudgeBtn); });
       // Flipkart (14 Nov 2026)
       var fkPackBtn = document.getElementById('fkPackBtn');
       if (fkPackBtn) fkPackBtn.addEventListener('click', function () { fkPack(o.trackerId, fkPackBtn); });

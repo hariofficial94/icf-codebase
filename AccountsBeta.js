@@ -21,6 +21,8 @@ function getAccountsQueue_() {
   var now = Date.now();
   var locks = (typeof pendingLockSet_ === 'function') ? pendingLockSet_() : {};
   var verify = [], held = [];
+  // Ops is waiting on these (9 Dec 2026, OpsIncoming.gs): shown on the verify line.
+  var opsWaiting = (typeof opsNudgesForAccounts_ === 'function') ? (function () { try { return opsNudgesForAccounts_(); } catch (e) { return {}; } })() : {};
   data.rows.forEach(function (o) {
     var st = String(o.get('Status') || '');
     if (st === STATUS_HOLD_BALANCE) { // courier order verified, held until its balance comes in
@@ -45,7 +47,8 @@ function getAccountsQueue_() {
       loggedAt: opsFmt_(o.get('Date Logged')), loggedMs: loggedMs,
       officeMins: loggedMs ? officeMinutesBetween_(loggedMs, now, cfg) : 0,
       docsMissing: docs.missing.join(' and '), crmPrinted: !!docs.crmPrinted,
-      customerSaysPaid: String(o.get('Customer Says Paid') || ''), locked: locks[id.toLowerCase()] || ''
+      customerSaysPaid: String(o.get('Customer Says Paid') || ''), locked: locks[id.toLowerCase()] || '',
+      opsWaiting: opsWaiting[id.toLowerCase()] || null
     });
   });
   var safe = function (fn) { try { return fn(); } catch (e) { Logger.log('accounts queue: ' + e); return null; } };

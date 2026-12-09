@@ -842,8 +842,10 @@
         var why, tone;
         if (v.locked) { tone = 'grey'; why = 'Waiting for the admin: ' + v.locked; }
         else if (v.docsMissing) { tone = 'grey'; why = v.docsMissing + ' not uploaded – the CRE has been told'; }
-        else { tone = late || says ? 'red' : 'amber'; why = 'Verify the payment' + (v.officeMins ? ' · waiting ' + hrs(v.officeMins) : '') + (says ? ' · CRE says paid: ' + says : ''); }
-        rows.push({ kind: 'verify', tone: tone, rank: tone === 'red' ? 1 : tone === 'amber' ? 2 : 6, id: v.trackerId, name: v.institution, o: v, why: why,
+        else { tone = late || says || v.opsWaiting ? 'red' : 'amber'; why = 'Verify the payment' + (v.officeMins ? ' · waiting ' + hrs(v.officeMins) : '') + (says ? ' · CRE says paid: ' + says : ''); }
+        // Ops asked for this one (9 Dec 2026): they're planning the dispatch and waiting on the verification.
+        if (v.opsWaiting) why = 'Ops is waiting on this (' + v.opsWaiting.by + ', ' + v.opsWaiting.at + (v.opsWaiting.count > 1 ? ', asked ' + v.opsWaiting.count + ' times' : '') + ') · ' + why;
+        rows.push({ kind: 'verify', tone: tone, rank: v.opsWaiting && tone === 'red' ? 0.8 : tone === 'red' ? 1 : tone === 'amber' ? 2 : 6, id: v.trackerId, name: v.institution, o: v, why: why,
           amt: inr(v.advance), amtSub: v.terms === 'PO Customer' ? 'PO customer' : 'advance logged' });
       });
       (Q.gatePasses || []).forEach(function (g) {
