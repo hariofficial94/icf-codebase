@@ -111,6 +111,7 @@
       dashboard: 'Owner dashboard.',
       admin: 'Admin – access requests, leave cover and reassignment.',
       ops: 'Operations – pick up orders, print the PO, request gate passes.',
+      customers: 'Customer accounts – what each company owes.',
       rental: 'Rentals – from paid order to installation, off-hire and return.'
     };
     var STORE_KEY = 'icf_session_token';
@@ -164,7 +165,7 @@
     }
 
     // ---- Admin extras: page links + approvals counter (every page) ----
-    var PAGES = [['dashboard', 'Dashboard'], ['cre', 'CRE page'], ['accounts', 'Accounts'], ['ops', 'Operations'], ['gate', 'Gate'], ['rental', 'Rentals'], ['admin', 'Admin']];
+    var PAGES = [['dashboard', 'Dashboard'], ['cre', 'CRE page'], ['accounts', 'Accounts'], ['ops', 'Operations'], ['gate', 'Gate'], ['customers', 'Customers'], ['rental', 'Rentals'], ['admin', 'Admin']];
     // Rentals (Oct 2026): everyone else who uses the Rentals page gets two links -- their own page and Rentals.
     var ROLE_HOME = { CRE: ['cre', 'CRE page'], Accounts: ['accounts', 'Accounts'], Ops: ['ops', 'Operations'], Director: ['dashboard', 'Dashboard'] };
     var apprTimer = null, lastApprTotal = null, lastNewestId = null;
@@ -180,7 +181,7 @@
         appr.style.display = 'none'; document.getElementById('authGate').style.display = 'none';
         var home = ROLE_HOME[staff.role];
         if (home && staff.appUrl) {
-          nav.innerHTML = [home, ['rental', 'Rentals']].map(function (p) {
+          nav.innerHTML = [home].concat(staff.role === 'Accounts' || staff.role === 'Director' ? [['customers', 'Customers']] : [], [['rental', 'Rentals']]).map(function (p) {
             return p[0] === PAGE ? '<span>' + p[1] + '</span>' : '<a href="' + pageUrl(staff.appUrl, p[0]) + '" target="_top">' + p[1] + '</a>';
           }).join('');
         }

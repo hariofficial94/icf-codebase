@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <!-- Customer accounts (?page=customers) -- Dec 2026. View only: one account per company, with everything it owes. See Customers.js. -->
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 24px; color: #222; }
+    .wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); padding: 20px 24px; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 20px; color: #1F3864; margin: 0; }
+    h2 { font-size: 15px; color: #1F3864; margin: 0 0 10px; }
+    .sub { font-size: 12.5px; color: #595959; margin-top: 4px; }
+    button.plain { padding: 7px 14px; font: 600 12.5px 'Segoe UI', Arial, sans-serif; background: #eef1f4; color: #2E74B5; border: 1px solid #d5dbe0; border-radius: 4px; cursor: pointer; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .tile { background: #fff; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); padding: 14px 18px; }
+    .tile .n { font-size: 21px; font-weight: 700; color: #1F3864; font-variant-numeric: tabular-nums; }
+    .tile .l { font-size: 12px; color: #595959; margin-top: 2px; }
+    .tools { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
+    .tools input[type=search] { flex: 1 1 260px; padding: 9px 12px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 11.5px; color: #595959; font-weight: 600; padding: 8px 10px; border-bottom: 2px solid #d5dbe0; white-space: nowrap; }
+    td { padding: 9px 10px; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td .small { font-size: 11.5px; color: #6b6b6b; margin-top: 2px; overflow-wrap: anywhere; }
+    .link { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: #2E74B5; cursor: pointer; text-align: left; }
+    .link:hover { text-decoration: underline; }
+    tr.paid td { color: #777; }
+    tfoot td { font-weight: 700; border-top: 2px solid #d5dbe0; border-bottom: none; }
+    .due { font-weight: 700; } .cr { color: #2c5a1e; font-weight: 700; }
+    .note { font-size: 12.5px; padding: 10px 12px; border-radius: 6px; background: #fff6e5; border: 1px solid #f0d9a8; color: #6b4a00; }
+    .err { background: #fdeceb; border-color: #f0a9a3; color: #8a1c14; }
+    .muted { color: #6b6b6b; font-size: 13px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 640px) { body { padding: 12px; } .card { padding: 16px 14px; } }
+  </style>
+</head>
+<body>
+  <script>window.ICF_PAGE = 'customers';</script>
+  <?!= include('auth'); ?>
+  <div class="wrap">
+    <div class="note err" id="err" hidden></div>
+    <div id="listView" style="display:contents;">
+      <div class="card head"><div><h1>Customer accounts</h1><div class="sub">One account per company, with every unpaid order and older bill. View only.</div></div>
+        <button type="button" class="plain" id="refreshBtn">Refresh</button></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="card" id="listCard"><p class="muted">Loading accounts...</p></div>
+      <div class="card" id="unlinkedCard" hidden></div>
+    </div>
+    <div id="oneView" hidden></div>
+  </div>
+  <script>
+    (function () {
+      var data = null, open = null, q = '', owingOnly = true;
+      var $ = function (id) { return document.getElementById(id); };
+      function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+      function inr(n) { return '₹' + Math.abs(Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+      function due(n) { return n < 0 ? '<span class="cr">' + inr(n) + ' in credit</span>' : n > 0 ? '<span class="due">' + inr(n) + '</span>' : '<span class="muted">Nothing due</span>'; }
+      function fail(e) { $('err').textContent = (e && e.message) || 'Could not load. Click Refresh.'; $('err').hidden = false; }
+      function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+      function load() {
+        $('err').hidden = true;
+        authRun().withSuccessHandler(function (d) { data = d; draw(); }).withFailureHandler(fail).getCustomerAccounts();
+        if (open) show(open);
+      }
+      function draw() {
+        if (!data.ready) { $('tiles').innerHTML = ''; $('unlinkedCard').hidden = true; $('listCard').innerHTML = '<p class="muted">Customer accounts haven’t been set up yet. Ask the admin to load the checked customer list.</p>'; return; }
+        var t = data.totals;
+        $('tiles').innerHTML = [[inr(t.due), 'due from customers with an account'], [t.owing, 'customers who owe money'], [inr(t.credit), 'held for customers'],
+          [data.unlinked.length, 'orders without an account' + (t.unlinkedDue ? ' (' + inr(t.unlinkedDue) + ' due)' : '')]]
+          .map(function (x) { return '<div class="tile"><div class="n">' + x[0] + '</div><div class="l">' + x[1] + '</div></div>'; }).join('');
+        $('listCard').innerHTML = '<div class="tools"><input type="search" id="q" aria-label="Search accounts" placeholder="Search by customer, phone, GSTIN or quotation no."><label><input type="checkbox" id="owing"> Only customers who owe money</label></div>' +
+          (data.strayDues ? '<p class="note">' + plural(data.strayDues, 'older bill') + ' in the Older Dues tab ' + (data.strayDues === 1 ? 'has' : 'have') + ' no matching account number, so ' + (data.strayDues === 1 ? 'it isn’t' : 'they aren’t') + ' counted here.</p>' : '') + '<div class="scroll" id="rows"></div>';
+        $('q').value = q; $('owing').checked = owingOnly;
+        $('q').oninput = function () { q = this.value; rows(); };
+        $('owing').onchange = function () { owingOnly = this.checked; rows(); };
+        rows();
+        var u = data.unlinked; $('unlinkedCard').hidden = !u.length;
+        $('unlinkedCard').innerHTML = !u.length ? '' : '<h2>Orders without an account</h2><p class="muted">Their dues are not in the totals above. A suggested account is only a guess to check.</p><div class="scroll"><table><thead><tr><th>Quotation no.</th><th>Customer</th><th>Logged</th><th>CRE</th><th class="num">Still due</th><th>Suggested account</th></tr></thead><tbody>' +
+          u.map(function (o) { return '<tr><td>' + esc(o.trackerId) + '</td><td>' + esc(o.customer) + '</td><td>' + esc(o.date) + '</td><td>' + esc(o.cre) + '</td><td class="num">' + inr(o.balance) + '</td><td>' +
+            (o.suggested ? esc(o.suggested.name) + '<div class="small">' + esc(o.suggested.accountNo) + ', ' + o.suggested.why + '</div>' : '<span class="muted">New customer?</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      }
+      function rows() {
+        var words = q.toLowerCase().split(/\s+/).filter(Boolean);
+        var l = data.accounts.filter(function (a) {
+          if (words.length) return words.every(function (w) { return a.search.indexOf(w) !== -1; }); // a search looks at every account
+          return !owingOnly || a.totalDue > 0;
+        });
+        $('rows').innerHTML = !l.length ? '<p class="muted">No accounts match.</p>' : '<table><thead><tr><th>Customer</th><th class="num">Orders</th><th class="num">Unpaid bills</th><th class="num">Due on orders</th><th class="num">Older dues</th><th class="num">Held for them</th><th class="num">Total due</th></tr></thead><tbody>' +
+          l.map(function (a) { return '<tr><td><button type="button" class="link" data-no="' + esc(a.accountNo) + '">' + esc(a.name) + '</button><div class="small">' + esc([a.accountNo, a.gstin].filter(Boolean).join(' · ')) + '</div></td><td class="num">' + a.orders + '</td><td class="num">' + a.unpaidBills +
+            '</td><td class="num">' + inr(a.ordersDue) + '</td><td class="num">' + inr(a.olderDue) + '</td><td class="num">' + inr(a.credit) + '</td><td class="num">' + due(a.totalDue) + '</td></tr>'; }).join('') + '</tbody></table>';
+      }
+      function show(no) {
+        open = no;
+        $('listView').style.display = 'none'; $('oneView').hidden = false;
+        if (!$('oneView').innerHTML) $('oneView').innerHTML = '<div class="card muted">Loading account...</div>';
+        authRun().withSuccessHandler(function (a) { if (open === no) one(a); }).withFailureHandler(function (e) { back(); fail(e); }).getCustomerAccount(no);
+      }
+      function back() { open = null; $('oneView').innerHTML = ''; $('oneView').hidden = true; $('listView').style.display = 'contents'; }
+      function one(a) {
+        // Every unpaid bill in one list, oldest first: the order a lump payment will be applied in.
+        var unpaid = a.dues.filter(function (d) { return !d.weOwe && d.left > 0; }).map(function (d) { return { ms: d.dateMs, date: d.date, no: d.billNo, what: ['Older bill', d.site, d.note].filter(Boolean).join(' · '), amt: d.amount, paid: d.paid, left: d.left }; })
+          .concat(a.orders.filter(function (o) { return o.balance > 0; }).map(function (o) {
+            return { ms: o.dateMs, date: o.date, no: o.trackerId, what: [o.status, o.deliveryStatus, o.district, o.cre].filter(Boolean).join(' · ') + (o.daysSinceDispatch !== null ? ' · left ' + plural(o.daysSinceDispatch, 'day') + ' ago' : '') + (o.unverified ? ' · payment not verified yet' : ''), amt: o.total, paid: o.received, left: o.balance }; }))
+          .sort(function (x, y) { return x.ms - y.ms; });
+        var credits = a.dues.filter(function (d) { return d.weOwe && d.left > 0; }), paid = a.orders.filter(function (o) { return o.balance <= 0; }).reverse();
+        var sum = 0; unpaid.forEach(function (b) { sum += b.left; });
+        $('oneView').innerHTML = '<div style="display:flex;flex-direction:column;gap:16px;"><div class="card"><button type="button" class="link" id="backBtn">‹ All customers</button><div class="head" style="margin-top:10px;"><div><h1>' + esc(a.name) + '</h1><div class="sub">' +
+          esc([a.accountNo, a.gstin && 'GSTIN ' + a.gstin, a.phone].filter(Boolean).join(' · ')) + '</div>' + (a.notes ? '<div class="sub">' + esc(a.notes) + '</div>' : '') + '</div><div class="num"><div style="font-size:21px;">' + due(a.totalDue) + '</div><div class="sub">' +
+          (a.credit ? inr(a.ordersDue + a.olderDue) + ' unpaid, less ' + inr(a.credit) + ' held for them' : 'total due') + '</div></div></div></div>' +
+          '<div class="card"><h2>Unpaid bills, oldest first</h2>' + (!unpaid.length ? '<p class="muted">Nothing unpaid.</p>' : '<div class="scroll"><table><thead><tr><th>Date</th><th>Bill</th><th class="num">Amount</th><th class="num">Received</th><th class="num">Still due</th></tr></thead><tbody>' +
+            unpaid.map(function (b) { return '<tr><td style="white-space:nowrap;">' + esc(b.date || '–') + '</td><td>' + esc(b.no) + '<div class="small">' + esc(b.what) + '</div></td><td class="num">' + inr(b.amt) + '</td><td class="num">' + inr(b.paid) + '</td><td class="num due">' + inr(b.left) + '</td></tr>'; }).join('') +
+            '</tbody><tfoot><tr><td colspan="4">Total unpaid</td><td class="num">' + inr(sum) + '</td></tr></tfoot></table></div>') + '</div>' +
+          (credits.length ? '<div class="card"><h2>Money held for this customer</h2><div class="scroll"><table><tbody>' + credits.map(function (d) { return '<tr><td>' + esc(d.date || '–') + '</td><td>' + esc(d.billNo) + '<div class="small">' + esc(d.note) + '</div></td><td class="num cr">' + inr(d.left) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '') +
+          (paid.length ? '<div class="card"><h2>Fully paid orders</h2><div class="scroll"><table><thead><tr><th>Date</th><th>Order</th><th class="num">Amount</th></tr></thead><tbody>' + paid.map(function (o) { return '<tr class="paid"><td style="white-space:nowrap;">' + esc(o.date) + '</td><td>' + esc(o.trackerId) + '<div class="small">' + esc([o.status, o.deliveryStatus, o.utr && 'UTR ' + o.utr].filter(Boolean).join(' · ')) + '</div></td><td class="num">' + inr(o.total) + '</td></tr>'; }).join('') + '</tbody></table></div></div>' : '') + '</div>';
+        $('backBtn').onclick = back;
+      }
+      $('listCard').addEventListener('click', function (e) { var b = e.target.closest('[data-no]'); if (b) show(b.getAttribute('data-no')); });
+      $('refreshBtn').onclick = load;
+      window.ICF_RELOAD = load;
+      window.ICF_CLEAR = function () { data = null; q = ''; owingOnly = true; back(); $('tiles').innerHTML = ''; $('listCard').innerHTML = ''; $('unlinkedCard').hidden = true; };
+      load();
+    })();
+  </script>
+</body>
+</html>
