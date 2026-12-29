@@ -1,0 +1,94 @@
+<!--
+  Maintenance card on the Admin page (29 Dec 2026). Pulled in by admin.html with
+  <?!= include('maintenance_admin'); ?>. Sits right under the page heading.
+  Server side: Maintenance.js. What staff see: maintenance.html.
+-->
+<style>
+  .ma-card.live { border-left: 4px solid #c77700; }
+  .ma-state { margin-top: 8px; padding: 12px 14px; border-radius: 6px; background: #fff6e5; color: #6b4300; font-size: 13.5px; line-height: 1.5; }
+  .ma-state.safe { background: #e3f1dc; color: #2c5a1e; }
+  .ma-state b { display: block; font-size: 16px; }
+  .ma-tests { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 6px; }
+  .ma-tests label { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 400; }
+  .ma-tests input { width: auto; }
+</style>
+<script>
+(function () {
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var card = document.createElement('div');
+  card.className = 'card ma-card';
+  card.innerHTML = '<h2>Maintenance</h2>' +
+    '<div class="subtitle">Switch this on before new code goes live. Staff get a warning, then nobody can use the system until you end it &ndash; other admins included.</div>' +
+    '<div id="maBody" class="empty">Loading...</div><div class="msg" id="maMsg"></div>';
+  var first = document.querySelector('.wrap .card');
+  first.parentNode.insertBefore(card, first.nextSibling);
+  var body = card.querySelector('#maBody'), msg = card.querySelector('#maMsg'), timer = null, shown = '';
+
+  function say(text, ok) { msg.textContent = text; msg.className = 'msg show ' + (ok ? 'ok' : 'err'); }
+  function mins(ms) { var m = Math.floor(ms / 60000); return m < 1 ? 'less than a minute' : m + (m === 1 ? ' minute' : ' minutes'); }
+
+  function run(fn, arg, question) {
+    if (question && !window.confirm(question)) return;
+    Array.prototype.forEach.call(body.querySelectorAll('button'), function (b) { b.disabled = true; });
+    msg.className = 'msg';
+    var api = authRun()
+      .withSuccessHandler(function (d) { shown = ''; draw(d); if (window.ICF_MAINT_CHECK) window.ICF_MAINT_CHECK(); })
+      .withFailureHandler(function (e) { shown = ''; say(e.message); load(); });
+    api[fn](arg);
+  }
+
+  function draw(d) {
+    clearTimeout(timer);
+    if (d.phase !== 'off') timer = setTimeout(load, 5000);
+    card.classList.toggle('live', d.phase !== 'off');
+    if (d.phase === 'off') {
+      if (shown === 'off') return; // don't wipe choices being made
+      shown = 'off';
+      body.className = '';
+      body.innerHTML = '<label for="maMinutes">Warning before it starts</label><select id="maMinutes">' +
+        d.choices.map(function (m) { return '<option value="' + m + '"' + (m === 5 ? ' selected' : '') + '>' + (m ? m + ' minutes' : 'None – start now') + '</option>'; }).join('') + '</select>' +
+        '<label>Test logins that can get in (optional)</label><div class="ma-tests">' +
+        d.staff.map(function (s) { return '<label><input type="checkbox" value="' + esc(s.code) + '">' + esc(s.name) + ' (' + esc(s.role) + ')</label>'; }).join('') + '</div>' +
+        '<div class="subtitle" style="margin:6px 0 0;">Anyone ticked can keep working during maintenance, so tick only a login you use for testing.</div>' +
+        '<div class="actions"><button type="button" id="maStart">Start maintenance</button></div>';
+      body.querySelector('#maStart').addEventListener('click', function () {
+        var m = Number(body.querySelector('#maMinutes').value);
+        var codes = Array.prototype.map.call(body.querySelectorAll('.ma-tests input:checked'), function (i) { return i.value; });
+        run('startMaintenance', { minutes: m, testCodes: codes }, m ? 'Warn staff now and lock the system in ' + m + ' minutes?' : 'Lock the system now, with no warning?');
+      });
+      return;
+    }
+    shown = d.phase;
+    var head, text;
+    if (d.phase === 'notice') {
+      head = 'Starts in ' + (d.startsInMs > 60000 ? Math.ceil(d.startsInMs / 60000) + ' minutes' : 'less than a minute');
+      text = 'Staff can still work and are being told to save. Don’t deploy yet.';
+    } else if (d.safe) {
+      head = 'Safe to deploy';
+      text = 'The system is locked and no saves are running. On for ' + mins(d.onForMs) + '.';
+    } else {
+      head = 'Locked – wait before deploying';
+      text = d.busy.length
+        ? 'Still finishing: ' + d.busy.map(function (b) { return esc(b.who === 'SYSTEM' ? 'the alert check' : b.who + ', ' + b.name) + ' (' + b.seconds + ' s)'; }).join('; ') + '.'
+        : 'Checking that no saves are still running.';
+    }
+    body.className = '';
+    body.innerHTML = '<div class="ma-state' + (d.safe ? ' safe' : '') + '" role="status"><b>' + head + '</b>' + text +
+      '<br>Started by ' + esc(d.byName) + '. ' + (d.testNames.length ? 'Test logins: ' + esc(d.testNames.join(', ')) + '.' : 'No test logins.') + '</div>' +
+      '<div class="actions"><button type="button" id="maEnd">' + (d.phase === 'notice' ? 'Cancel maintenance' : 'End maintenance') + '</button></div>';
+    body.querySelector('#maEnd').addEventListener('click', function () {
+      run('endMaintenance', null, d.phase === 'notice' ? 'Cancel? Staff carry on as normal.' : 'End maintenance and let staff back in?');
+    });
+  }
+
+  function load() {
+    clearTimeout(timer);
+    authRun().withSuccessHandler(draw)
+      .withFailureHandler(function (e) { say(e.message); timer = setTimeout(load, 15000); })
+      .getMaintenance();
+  }
+  var prevReload = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () { if (typeof prevReload === 'function') prevReload(); load(); };
+  load();
+})();
+</script>
