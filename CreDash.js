@@ -257,6 +257,10 @@ function getCrePerformance_(form) {
     target.month = today.slice(0, 7); target.doneValue = T.value; target.doneCollect = T.collected;
   }
 
+  var productTargets = [];
+  try { if (typeof spPersonalProducts_ === 'function') productTargets = spPersonalProducts_(who, today.slice(0, 7), staffMap, data.rows, month.a, month.b); }
+  catch (e) { Logger.log('perf product targets failed: ' + e); }
+
   // ---- "right now" -- not tied to a period, so no comparison ----
   var snap = { outstanding: 0, outstandingOrders: 0, dispatchedUnpaid: 0, dispatchedUnpaidOrders: 0,
                followUpsOverdue: 0, waitingForPayNow: 0, oldestWaitDays: 0, awaitingUpdate: 0, overdueUpdate: 0 };
@@ -314,7 +318,7 @@ function getCrePerformance_(form) {
     cre: { code: whoStaff.code, name: whoStaff.name },
     canPick: me.role !== 'CRE' || team.length > 0,
     cres: creList.map(function (s) { return { code: s.code, name: s.name }; }),
-    target: target,
+    target: target, productTargets: productTargets, targetMonth: today.slice(0, 7),
     from: from, to: to, days: spanDays,
     compare: compare, prevFrom: fmtD(prev.a), prevTo: fmtD(prev.b - 86400000),
     asOf: Utilities.formatDate(new Date(), tz, 'dd-MMM, hh:mm a'),

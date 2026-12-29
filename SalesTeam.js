@@ -19,6 +19,9 @@
  * still goes through requireCanAct_ (owner, leave cover, granted access or
  * Admin), which knows nothing about teams. Approvals are unchanged.
  *
+ * Targets on single products, and the comparisons with last week, last month
+ * and a person's own past orders, are in SalesProducts.js.
+ *
  * TABS (created on first save, nothing to set up by hand):
  *   Sales Team     Staff Code | Reports To | Updated By | Updated At
  *   Sales Targets  Month | Kind (Team/Member) | Head Code | Staff Code |
@@ -261,8 +264,8 @@ function getSalesTeam_(form) {
       today: { orders: 0, value: 0 }, week: { orders: 0, value: 0 }, month: { orders: 0, value: 0, collected: 0 },
       outstanding: 0, outstandingOrders: 0, attention: { pay: 0, delivery: 0, docs: 0 }, orders: [] };
   });
-  var ownerOf = {};
-  opsReadOrders_().rows.forEach(function (o) {
+  var ownerOf = {}, orderRows = opsReadOrders_().rows;
+  orderRows.forEach(function (o) {
     var p = P[resolveOwnerCode_(o.get('CRE Code'), o.get('CRE Name'), staffMap)];
     if (!p) return;
     var id = String(o.get('Tracker ID')), status = String(o.get('Status') || '');
@@ -302,7 +305,12 @@ function getSalesTeam_(form) {
     });
   }
 
+  var sales = spSales_(orderRows, staffMap), pt = spReadTargets_(), before = stMonthShift_(month, -1);
   var people = [head].concat(codes).map(function (c) {
+    var own = sales.filter(function (o) { return o.owner === c; });
+    P[c].products = spProgress_(spTargetsOf_(pt, head, c, month), own, mA, mB);
+    P[c].lastProducts = spTargetsOf_(pt, head, c, before); // offered as a starting point
+    P[c].compare = spPersonCompare_(own, month, W.week, nowMs, tz);
     P[c].orders.sort(function (a, b) { return (b.why ? 1 : 0) - (a.why ? 1 : 0) || b.loggedMs - a.loggedMs; });
     return P[c];
   });
@@ -310,6 +318,7 @@ function getSalesTeam_(form) {
     head: { code: head, name: staffMap[head].name }, isMe: head === me.code,
     heads: me.role === 'CRE' ? [] : heads.map(function (h) { return { code: h, name: staffMap[h].name }; }),
     month: month, months: [-2, -1, 0, 1, 2].map(function (n) { return stMonthShift_(stThisMonth_(), n); }),
+    catalog: getProductList_().map(function (p) { return String(p).trim(); }), canSetProducts: head === me.code && stEditable_(month),
     canSplit: head === me.code && stEditable_(month) && !!t.team,
     team: t.team ? { value: t.team.value, collect: t.team.collect } : null, overValue: t.overValue, overCollect: t.overCollect,
     people: people, asOf: Utilities.formatDate(new Date(), tz, 'dd-MMM, hh:mm a')
@@ -324,12 +333,14 @@ function salesTeamApiMap_() {
     setTeamTarget:     { fn: setTeamTarget_,     roles: [], log: 'Set team target' },
     getMyTeamInfo:     { fn: getMyTeamInfo_,     roles: ['CRE'] },
     getSalesTeam:      { fn: getSalesTeam_,      roles: ['CRE'] },
-    setTeamShares:     { fn: setTeamShares_,     roles: ['CRE'], log: 'Split team target' }
+    setTeamShares:     { fn: setTeamShares_,     roles: ['CRE'], log: 'Split team target' },
+    setProductTargets: { fn: setProductTargets_, roles: ['CRE'], log: 'Set product targets' }
   };
 }
 function salesTeamActivityDetail_(fnName, a, result) {
   if (fnName === 'setReportsTo') return result.staffName + (result.headName ? ' reports to ' + result.headName : ' – no longer in a team');
   if (fnName === 'setTeamTarget') return result.headName + ', ' + result.month + ': order value Rs. ' + result.value + ', collection Rs. ' + result.collect;
   if (fnName === 'setTeamShares') return result.month + ' (order value / collection): ' + result.summary;
+  if (fnName === 'setProductTargets') return result.staffName + ', ' + result.month + ': ' + result.summary;
   return '';
 }

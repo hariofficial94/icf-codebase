@@ -385,16 +385,22 @@
   }
 
   // ---- this month against the person's own target (SalesTeam.js); nothing when no target is set ----
-  function targetHtml(t) {
-    if (!t) return '';
-    function row(label, done, goal, c) {
+  function targetHtml(t, products, month) {
+    products = products || [];
+    if (!t && !products.length) return '';
+    t = t || {};
+    function row(label, done, goal, c, f) {
+      f = f || inr;
       if (!goal) return '';
       var pct = Math.round(done / goal * 100);
-      return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + inr(done) + ' of ' + inr(goal) + ' · <b>' + pct + '%</b></span>' +
+      return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + f(done) + ' of ' + f(goal) + ' · <b>' + pct + '%</b></span>' +
         '<div class="track" style="background:var(--surface-2);border-radius:4px;"><div class="fill" style="width:' + Math.min(100, pct) + '%;background:' + c + ';"></div></div></div>';
     }
-    return '<div class="pf-card pf-wide"><h4>Target for ' + MON[Number(t.month.slice(5)) - 1] + ' ' + t.month.slice(0, 4) + '</h4><div class="sub">This calendar month so far, whatever period is picked above</div>' +
-      '<div class="pf-bars">' + row('Order value logged', t.doneValue, t.value, col(S1)) + row('Money collected', t.doneCollect, t.collect, col(S2)) + '</div></div>';
+    return '<div class="pf-card pf-wide"><h4>Target for ' + MON[Number(month.slice(5)) - 1] + ' ' + month.slice(0, 4) + '</h4><div class="sub">This calendar month so far, whatever period is picked above</div>' +
+      '<div class="pf-bars">' + row('Order value logged', t.doneValue, t.value, col(S1)) + row('Money collected', t.doneCollect, t.collect, col(S2)) +
+      products.map(function (p) {
+        return row(esc(p.product) + ', orders', p.doneOrders, p.orders, col(S1), num) + row(esc(p.product) + ', value', p.doneValue, p.value, col(S1));
+      }).join('') + '</div></div>';
   }
 
   function render(d) {
@@ -412,7 +418,7 @@
     function tile(label, cv, pv, f) {
       return '<div class="pf-kpi"><div class="l">' + label + '</div><div class="v">' + f(cv) + '</div><div class="d">' + chg(cv, pv, { fmt: f }) + '</div></div>';
     }
-    var html = targetHtml(d.target) + '<div class="pf-kpis">' +
+    var html = targetHtml(d.target, d.productTargets, d.targetMonth) + '<div class="pf-kpis">' +
       tile('Order value logged', c.value, p.value, inr) + tile('Orders logged', c.orders, p.orders, num) +
       tile('Money collected', c.collected, p.collected, inr) + tile('Orders dispatched', c.dispatched, p.dispatched, num) + '</div>';
     html += lineChartHtml(d);
