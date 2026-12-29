@@ -7,7 +7,7 @@
 
 ## Files
 - New: `Customers.js`, `customers.html`
-- Changed: `Code.js` (page and API wiring), `auth.html` (Customers link), `accounts_beta.html`, `dashboard_beta.html` (link)
+- Changed: `Code.js` (page and API wiring), `auth.html` (Customers link), `accounts_beta.html`, `dashboard_beta.html` (link), `loading.html` (this page's step on the loading screen)
 
 ## Before going live
 - HK has checked the customer matches and Accounts has confirmed the older dues.
