@@ -583,6 +583,7 @@ function include(name) {
   // Every page includes 'auth', so the shared Refresh-button spinner (Oct 2026)
   // rides along with it -- no page needed editing. See refresh_spinner.html.
   if (name === 'auth') {
+    html = HtmlService.createHtmlOutputFromFile('loading').getContent() + html; // loading screen (29 Dec 2026); first, the sign-in code uses it
     try { html += HtmlService.createHtmlOutputFromFile('refresh_spinner').getContent(); } catch (e) { /* page still works without it */ }
     html += maintPageHtml_(); // maintenance warning, screen and reload prompt (29 Dec 2026, Maintenance.gs)
   }
@@ -3366,6 +3367,9 @@ function apiMap_() {
     var extraOi = opsIncomingApiMap_();
     for (var kOi in extraOi) map[kOi] = extraOi[kOi];
   }
+  // How long pages take to open (29 Dec 2026) -- LoadTimes.gs.
+  var extraLt = loadTimesApiMap_();
+  for (var kLt in extraLt) map[kLt] = extraLt[kLt];
   // CRE page: payment-at-dispatch pop-up + My performance tab (1 Dec 2026) -- CreDash.gs.
   if (typeof creDashApiMap_ === 'function') {
     var extraCd = creDashApiMap_();
