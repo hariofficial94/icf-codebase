@@ -1,0 +1,256 @@
+/**
+ * The sales head's monthly commitment (29 Dec 2026, Hari)
+ * =======================================================
+ * The sales head agrees the month's numbers with the director, then enters them
+ * on the My team tab: how many of each product (or how much order value) the
+ * team will sell, and who sells it. Overall order value and collection per
+ * person can be added too. The admin sets no targets.
+ *
+ * Every "Commit" is saved as a new version, so nothing is overwritten: the
+ * latest version is the target, the earlier ones stay in the tab. Each version
+ * is emailed as a PDF to every active Director with an email in the Staff tab;
+ * a revision shows the earlier numbers next to the new ones.
+ *
+ * Each CRE sees their own part on the CRE page (sales_target_strip.html) and in
+ * My performance. Selling other products is fine and counts towards the
+ * overall order value, not towards a product's number.
+ *
+ * TAB (created on first commit): Sales Commitments
+ *   Month | Version | Head Code | Staff Code | Kind (Product/Overall) | Product |
+ *   Quantity | Order Value | Collection | Committed By | Committed At
+ *
+ * Quantity = pieces, not orders: an order for 25 toilets counts as 25.
+ */
+var SC_SHEET = 'Sales Commitments';
+var SC_HEADERS = ['Month', 'Version', 'Head Code', 'Staff Code', 'Kind', 'Product', 'Quantity', 'Order Value', 'Collection', 'Committed By', 'Committed At'];
+var SC_MAX_LINES = 400;
+
+function scRead_() {
+  var tz = Session.getScriptTimeZone();
+  return stRows_(SC_SHEET, SC_HEADERS.length).map(function (r) {
+    return { month: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM') : String(r[0] || '').trim(), version: Number(r[1]) || 0,
+      head: stCode_(r[2]), code: stCode_(r[3]), kind: String(r[4] || ''), product: String(r[5] || '').trim(),
+      qty: Number(r[6]) || 0, value: Number(r[7]) || 0, collect: Number(r[8]) || 0, by: String(r[9] || ''), atMs: cdMs_(r[10]) };
+  });
+}
+
+/** One version (the latest if none is named), or null: { month, version, by, atMs, lines, overall: { code: { value, collect } } }. */
+function scVersion_(rows, head, month, version) {
+  var mine = rows.filter(function (r) { return r.head === head && r.month === month; });
+  var v = version || mine.reduce(function (m, r) { return Math.max(m, r.version); }, 0);
+  mine = mine.filter(function (r) { return r.version === v; });
+  if (!v || !mine.length) return null;
+  var out = { month: month, version: v, by: mine[0].by, atMs: mine[0].atMs, lines: [], overall: {} };
+  mine.forEach(function (r) {
+    if (r.kind === 'Product') out.lines.push({ code: r.code, product: r.product, qty: r.qty, value: r.value });
+    else out.overall[r.code] = { value: r.value, collect: r.collect };
+  });
+  return out;
+}
+function scLinesOf_(c, code) { return c ? c.lines.filter(function (l) { return l.code === code; }) : []; }
+function scTeamTotal_(c) {
+  var t = { value: 0, collect: 0 };
+  if (c) Object.keys(c.overall).forEach(function (k) { t.value += c.overall[k].value; t.collect += c.overall[k].collect; });
+  return t.value || t.collect ? t : null;
+}
+
+/** One person's own part for a month (CRE page and My performance), or null. */
+function scPersonal_(code, month, staffMap) {
+  var head = stReportsTo_(staffMap)[code] || code;
+  if (head === code && !stTeamOf_(code, staffMap).length) return null; // not in a team
+  var c = scVersion_(scRead_(), head, month), lines = scLinesOf_(c, code), o = c && c.overall[code];
+  if (!lines.length && !o) return null;
+  return { month: month, headName: staffMap[head].name, isHead: head === code, value: o ? o.value : 0, collect: o ? o.collect : 0, lines: lines };
+}
+
+/** Money verified on these orders in [a, b). owned = { tracker id lower case: true }. */
+function scCollected_(owned, a, b) {
+  var log = SpreadsheetApp.openById(SHEET_ID).getSheetByName(ACTIVITY_LOG_SHEET_NAME), sum = 0;
+  if (!log || log.getLastRow() < 2) return 0;
+  log.getRange(2, 1, log.getLastRow() - 1, 7).getValues().forEach(function (r) {
+    var ms = cdMs_(r[0]);
+    if (ms >= a && ms < b && owned[String(r[5] || '').toLowerCase()]) sum += cdPaymentAmount_(String(r[4] || ''), String(r[6] || ''));
+  });
+  return sum;
+}
+
+/** The strip on the CRE page: this month's own target with progress, or { target: null }. */
+function getMyTarget_() {
+  var me = CURRENT_STAFF_, tz = Session.getScriptTimeZone(), staffMap = getStaffMap_(false), month = stThisMonth_();
+  var t = me.role === 'CRE' ? scPersonal_(me.code, month, staffMap) : null;
+  if (!t) return { target: null }; // cheap for everyone without a target: the orders aren't read
+  var a = cdDayStartMs_(month + '-01', tz), b = cdDayStartMs_(stMonthShift_(month, 1) + '-01', tz);
+  var rows = opsReadOrders_().rows, owned = {};
+  var sales = spSales_(rows, staffMap).filter(function (o) { return o.owner === me.code; });
+  t.lines = spProgress_(t.lines, sales, a, b);
+  t.doneValue = sales.reduce(function (s, o) { return s + (o.ms >= a && o.ms < b ? o.total : 0); }, 0);
+  t.doneCollect = 0;
+  if (t.collect) {
+    rows.forEach(function (o) { if (resolveOwnerCode_(o.get('CRE Code'), o.get('CRE Name'), staffMap) === me.code) owned[String(o.get('Tracker ID')).toLowerCase()] = true; });
+    t.doneCollect = scCollected_(owned, a, b);
+  }
+  t.daysLeft = Math.round((b - cdDayStartMs_(todayYmd_(), tz)) / 86400000); // today included
+  return { target: t };
+}
+
+function scDirectors_(staffMap) {
+  return opsStaffOfRole_(staffMap, 'Director').filter(function (s) { return /@/.test(s.email); });
+}
+
+/**
+ * The head commits a month. form = { month, baseVersion,
+ *   lines: [{ staffCode, product, qty, value }], overall: [{ staffCode, value, collect }] }
+ * The whole commitment is sent each time; it becomes the next version.
+ */
+function commitSalesTargets_(form) {
+  form = form || {};
+  var me = CURRENT_STAFF_, month, saved, before, staffMap;
+  stLocked_(function () {
+    staffMap = getStaffMap_(true);
+    month = stRequireEditable_(form.month);
+    var codes = stTeamOf_(me.code, staffMap);
+    if (!codes.length) throw new Error('Only the sales head can commit the targets.');
+    codes = [me.code].concat(codes);
+    before = scVersion_(scRead_(), me.code, month);
+    if ((before ? before.version : 0) !== (Number(form.baseVersion) || 0)) throw new Error('This month was changed in another window. Refresh the page and try again.');
+    function who(c) { c = stCode_(c); if (codes.indexOf(c) === -1) throw new Error('Someone in the list isn’t in your team any more. Refresh and try again.'); return c; }
+    var names = {}, seen = {}, lines = [], overall = [];
+    getProductList_().forEach(function (p) { names[spKey_(p)] = String(p).trim(); });
+    if (before) before.lines.forEach(function (l) { names[spKey_(l.product)] = names[spKey_(l.product)] || l.product; }); // a retired product may stay
+    (form.lines || []).forEach(function (l) {
+      var code = who(l.staffCode), key = spKey_(l.product), name = names[key];
+      if (!name) throw new Error('Choose a product from the list.');
+      var q = String(l.qty === null || l.qty === undefined ? '' : l.qty).replace(/[,\s]/g, '');
+      if (q !== '' && (!/^\d+$/.test(q) || Number(q) > 100000)) throw new Error('Enter the number of ' + name + ' for ' + staffMap[code].name + ' as a whole number.');
+      var v = stAmount_(l.value, 'order value of ' + name + ' for ' + staffMap[code].name);
+      if (!Number(q) && !v) return;
+      var k = code + '|' + key + '|' + (Number(q) ? 'q' : 'v');
+      if (seen[k]) throw new Error(name + ' is in the list twice.');
+      seen[k] = true;
+      lines.push({ code: code, product: name, qty: Number(q), value: Number(q) ? 0 : v });
+    });
+    (form.overall || []).forEach(function (o) {
+      var code = who(o.staffCode);
+      var v = stAmount_(o.value, 'overall order value for ' + staffMap[code].name), c = stAmount_(o.collect, 'collection for ' + staffMap[code].name);
+      if ((v || c) && !overall.some(function (x) { return x.code === code; })) overall.push({ code: code, value: v, collect: c });
+    });
+    if (!lines.length && !overall.length) throw new Error('Enter at least one number to commit.');
+    if (lines.length > SC_MAX_LINES) throw new Error('That is too many products. Remove some and try again.');
+    if (before && scSame_(before, lines, overall)) throw new Error('Nothing has changed since the last commitment.');
+
+    var version = before ? before.version + 1 : 1, now = new Date(), by = stWho_();
+    var out = lines.map(function (l) { return [month, version, me.code, l.code, 'Product', l.product, l.qty || '', l.value || '', '', by, now]; })
+      .concat(overall.map(function (o) { return [month, version, me.code, o.code, 'Overall', '', '', o.value || '', o.collect || '', by, now]; }));
+    var sheet = stSheet_(SC_SHEET, SC_HEADERS), row = sheet.getLastRow() + 1;
+    if (sheet.getMaxRows() < row + out.length - 1) sheet.insertRowsAfter(sheet.getMaxRows(), row + out.length - 1 - sheet.getMaxRows());
+    sheet.getRange(row, 1, out.length, 1).setNumberFormat('@'); // or Sheets turns 2027-01 into a date
+    sheet.getRange(row, 1, out.length, SC_HEADERS.length).setValues(out);
+    SpreadsheetApp.flush();
+    saved = scVersion_(scRead_(), me.code, month);
+  });
+  // The commitment is saved by now; a mail problem must not look like a failed save.
+  var mail = scMail_(saved, before, me, staffMap);
+  return { month: month, version: saved.version, emailedTo: mail.names, mailError: mail.error };
+}
+function scSame_(before, lines, overall) {
+  function flat(ls, os) {
+    return ls.map(function (l) { return [l.code, spKey_(l.product), l.qty, l.value].join('|'); })
+      .concat(os.map(function (o) { return [o.code, o.value, o.collect].join('|'); })).sort().join('\n');
+  }
+  return flat(before.lines, Object.keys(before.overall).map(function (c) { return { code: c, value: before.overall[c].value, collect: before.overall[c].collect }; })) === flat(lines, overall);
+}
+
+/** The head: send the latest version of a month again. form = { month } */
+function emailSalesCommitment_(form) {
+  var me = CURRENT_STAFF_, month = stMonth_(form && form.month), staffMap = getStaffMap_(true), rows = scRead_();
+  if (!stTeamOf_(me.code, staffMap).length) throw new Error('Only the sales head can send this.');
+  var c = scVersion_(rows, me.code, month);
+  if (!c) throw new Error('Nothing has been committed for this month yet.');
+  var mail = scMail_(c, c.version > 1 ? scVersion_(rows, me.code, month, c.version - 1) : null, me, staffMap);
+  if (mail.error) throw new Error(mail.error);
+  return { month: month, version: c.version, emailedTo: mail.names };
+}
+
+// ---------------- PDF + email ----------------
+var SC_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function scMonthName_(m) { return SC_MONTHS[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
+
+function scMail_(c, before, me, staffMap) {
+  try {
+    var to = scDirectors_(staffMap);
+    if (!to.length) return { names: [], error: 'No director has an email address in the Staff tab, so nothing was sent.' };
+    var title = 'Sales commitment ' + scMonthName_(c.month) + (c.version > 1 ? ' (revision ' + (c.version - 1) + ')' : '');
+    var pdf = Utilities.newBlob(scHtml_(c, before, me, staffMap), 'text/html', title + '.html').getAs('application/pdf').setName(title + '.pdf');
+    var opts = {
+      to: to.map(function (s) { return s.email; }).join(','), subject: title + ' – ' + me.name,
+      htmlBody: '<p><b>' + opsEsc_(me.name) + '</b> has ' + (c.version > 1 ? 'revised' : 'committed') + ' the sales numbers for <b>' + scMonthName_(c.month) + '</b>.</p>' +
+        '<p>The full list is attached as a PDF to print.</p><p style="color:#888;font-size:11px;">Automatic message from the ICF Order Tracker.</p>',
+      attachments: [pdf]
+    };
+    if (/@/.test(staffMap[me.code].email)) opts.cc = staffMap[me.code].email;
+    MailApp.sendEmail(opts);
+    return { names: to.map(function (s) { return s.name; }), error: '' };
+  } catch (e) {
+    Logger.log('sales commitment mail failed: ' + e);
+    return { names: [], error: 'The email to the director could not be sent.' };
+  }
+}
+
+/** The printed page. Rs. and not the rupee sign: the PDF converter's fonts may lack it. */
+function scHtml_(c, before, me, staffMap) {
+  var e = opsEsc_, tz = Session.getScriptTimeZone();
+  var codes = [me.code].concat(stTeamOf_(me.code, staffMap));
+  c.lines.map(function (l) { return l.code; }).concat(Object.keys(c.overall)).forEach(function (k) { if (codes.indexOf(k) === -1) codes.push(k); }); // left the team since
+  function nameOf(k) { return staffMap[k] ? staffMap[k].name : k; }
+  function rs(n) { return n ? 'Rs. ' + Math.round(n).toLocaleString('en-IN') : '–'; }
+  var td = 'padding:6px 8px;border:1px solid #999;', num = td + 'text-align:right;', th = 'style="' + td + 'background:#eee;text-align:left;"', thn = 'style="' + num + 'background:#eee;"';
+  function table(head, rows) { return '<table style="border-collapse:collapse;width:100%;margin:6px 0 16px;"><tr>' + head + '</tr>' + rows + '</table>'; }
+  var people = codes.map(function (k) { return '<th ' + thn + '>' + e(nameOf(k)) + '</th>'; }).join('');
+  var extra = before ? '<th ' + thn + '>Total before</th>' : '';
+
+  function group(lines) {
+    var g = {}, order = [];
+    lines.forEach(function (l) {
+      var k = spKey_(l.product) + (l.qty ? '|q' : '|v');
+      if (!g[k]) { g[k] = { product: l.product, isQty: !!l.qty, by: {}, total: 0 }; order.push(k); }
+      g[k].by[l.code] = (g[k].by[l.code] || 0) + (l.qty || l.value); g[k].total += l.qty || l.value;
+    });
+    return { g: g, order: order };
+  }
+  var now = group(c.lines), was = group(before ? before.lines : []);
+  was.order.forEach(function (k) { if (!now.g[k]) { now.g[k] = { product: was.g[k].product, isQty: was.g[k].isQty, by: {}, total: 0 }; now.order.push(k); } });
+  var pieces = {}, all = 0;
+  c.lines.forEach(function (l) { pieces[l.code] = (pieces[l.code] || 0) + l.qty; all += l.qty; });
+  var rows = now.order.map(function (k) {
+    var r = now.g[k], f = function (n) { return r.isQty ? (n ? String(n) : '–') : rs(n); };
+    return '<tr><td style="' + td + '">' + e(r.product) + '</td>' + codes.map(function (x) { return '<td style="' + num + '">' + f(r.by[x]) + '</td>'; }).join('') +
+      '<td style="' + num + 'font-weight:bold;">' + (r.total ? f(r.total) : 'Removed') + '</td>' + (before ? '<td style="' + num + '">' + (was.g[k] ? f(was.g[k].total) : '–') + '</td>' : '') + '</tr>';
+  }).join('');
+  if (all) rows += '<tr><td style="' + td + 'font-weight:bold;">Total pieces</td>' + codes.map(function (x) { return '<td style="' + num + 'font-weight:bold;">' + (pieces[x] || '–') + '</td>'; }).join('') +
+    '<td style="' + num + 'font-weight:bold;">' + all + '</td>' + (before ? '<td style="' + num + '">' + (before.lines.reduce(function (s, l) { return s + l.qty; }, 0) || '–') + '</td>' : '') + '</tr>';
+
+  function money(label, key) {
+    var t = scTeamTotal_(c), b = scTeamTotal_(before);
+    if (!(t && t[key]) && !(b && b[key])) return '';
+    return '<tr><td style="' + td + '">' + label + '</td>' + codes.map(function (x) { return '<td style="' + num + '">' + rs(c.overall[x] && c.overall[x][key]) + '</td>'; }).join('') +
+      '<td style="' + num + 'font-weight:bold;">' + rs(t && t[key]) + '</td>' + (before ? '<td style="' + num + '">' + rs(b && b[key]) + '</td>' : '') + '</tr>';
+  }
+  var overall = money('Order value', 'value') + money('Money collected', 'collect');
+  return '<html><body style="font-family:Arial,sans-serif;font-size:12px;color:#000;">' +
+    '<h2 style="margin:0;">INDIAN CENTRIFUGE ENGINEERING SOLUTIONS PVT LTD</h2>' +
+    '<h3 style="margin:4px 0 10px;">SALES COMMITMENT &nbsp; ' + e(scMonthName_(c.month)) + (c.version > 1 ? ' &nbsp; (REVISION ' + (c.version - 1) + ')' : '') + '</h3>' +
+    '<p style="margin:0 0 14px;">Committed by <b>' + e(me.name) + '</b> on ' + Utilities.formatDate(new Date(c.atMs), tz, 'dd-MMM-yyyy, hh:mm a') + '</p>' +
+    (rows ? '<b>Products</b>' + table('<th ' + th + '>Product</th>' + people + '<th ' + thn + '>Team total</th>' + extra, rows) : '') +
+    (overall ? '<b>Overall</b>' + table('<th ' + th + '></th>' + people + '<th ' + thn + '>Team total</th>' + extra, overall) : '') +
+    '<b>Notes</b><div style="border:1px solid #999;height:110px;margin:6px 0 40px;"></div>' +
+    '<table style="width:100%;"><tr><td>Sales head: ' + e(me.name) + ' ____________________</td><td style="text-align:right;">Director: ____________________</td></tr></table>' +
+    '</body></html>';
+}
+
+function salesCommitApiMap_() {
+  return {
+    getMyTarget:           { fn: getMyTarget_,           roles: ['CRE'] },
+    commitSalesTargets:    { fn: commitSalesTargets_,    roles: ['CRE'], log: 'Committed sales targets' },
+    emailSalesCommitment:  { fn: emailSalesCommitment_,  roles: ['CRE'], log: 'Emailed sales commitment' }
+  };
+}
