@@ -293,7 +293,9 @@ var HEADERS = [
   // Flipkart packing and the run to the Flipkart office (14 Nov 2026) -- see FlipkartOps.js. Header cells are filled in automatically.
   'Flipkart Packed At', 'Flipkart Packed By', 'Flipkart Carrier', 'Flipkart Carrier Phone',
   // Specification for the factory (17 Nov 2026) -- see Specs.js. Design files are in the "Order Design Files" tab.
-  'Spec Description', 'Spec Updated At', 'Spec Updated By', 'Spec Changed After Pickup'
+  'Spec Description', 'Spec Updated At', 'Spec Updated By', 'Spec Changed After Pickup',
+  // No-charge orders (29 Dec 2026): why the order value is 0. Without a reason, a ₹0 order is refused at intake.
+  'No Charge Reason'
 ];
 
 var DISPATCH_VEHICLE = 'Vehicle';
@@ -891,6 +893,27 @@ function appendSectionTable(body, heading, rows) {
 // TOOL 1: WRAPPER PO GENERATOR  (CRE, at intake)
 // ================================================================
 /**
+ * Order value at intake (29 Dec 2026). A ₹0 order counts as fully paid, so a
+ * credit sale logged as 0 never shows as due. The value must be above 0 unless
+ * the CRE marks the order "No charge" and says why. Returns that reason, or ''.
+ */
+function checkOrderValue_(form, ot) {
+  var raw = String(form.totalValue == null ? '' : form.totalValue).trim();
+  var total = Number(raw);
+  if (raw === '' || !isFinite(total) || total < 0) throw new Error('Enter the total order value as a number.');
+  if (total > 0) return '';
+  if (ot && ot.type !== ORDER_TYPE_STANDARD) throw new Error('Enter the order value \u2013 a ' + ot.type + ' order can\u2019t be \u20b90.');
+  if (!form.noCharge) {
+    throw new Error('The order value can\u2019t be \u20b90. Enter the full value of the order, even if the customer pays later \u2013 put 0 only in the advance. ' +
+      'If the customer really isn\u2019t being charged, tick "No charge" and say why.');
+  }
+  var reason = String(form.noChargeReason || '').trim();
+  if (reason.length < 5) throw new Error('Say why this order is free of charge.');
+  if (Number(form.advanceReceived) > 0) throw new Error('A no-charge order can\u2019t have an advance. Enter the order value, or set the advance to 0.');
+  return reason.slice(0, 300);
+}
+
+/**
  * form = { trackerId, institution, customerPhone, creName, totalValue, advanceReceived,
  *          requestedDeliveryDate, priorityLevel, paymentTermsType, state, district, pincode,
  *          lineItems }
@@ -949,6 +972,8 @@ function submitOrder_(form) {
   // Specification for the factory (17 Nov 2026, Specs.gs): required when a
   // product needs one (Product Catalog "Needs Specification" = Y).
   var spec = (typeof specIntakeCheck_ === 'function') ? specIntakeCheck_(form, lineItems) : null;
+
+  var noChargeReason = checkOrderValue_(form, ot);
 
   var sheet = getSheet();
 
@@ -1009,6 +1034,7 @@ function submitOrder_(form) {
   set('Customer Updates Consent', form.customerConsent ? 'Y' : 'N');
   set('CRE Name', form.creName);
   set('Total Order Value', total);
+  set('No Charge Reason', noChargeReason);
   set('Advance Received', advance);
   set('Advance % of Total', advancePct + '%');
   set('Payment Verification Status', 'Not Verified');
@@ -2244,7 +2270,7 @@ function lookupOrder_(trackerId) {
     'Gate Pass Issued Timestamp', 'Gate Out Timestamp', 'Gate Out By', 'CRM PO URL', 'Customer PO URL', 'CRM PO Printed', 'Date Logged',
     // Order types + returns (Oct 2026)
     'Order Type', 'DACC Transporter', 'DACC Arrived At', 'DACC Warehouse', 'DACC Outcome', 'DACC Released At', 'DACC Released By',
-    'Ship By Date', 'Return Credit Applied', 'Return Credit Ref', 'Original Order Value', 'Dispatch Timestamp', 'Linked Tracker ID'
+    'Ship By Date', 'Return Credit Applied', 'Return Credit Ref', 'Original Order Value', 'Dispatch Timestamp', 'Linked Tracker ID', 'No Charge Reason'
   ]);
   var ownerCode = resolveOwnerCode_(raw['CRE Code'], raw['CRE Name']);
   var ownerStaff = getStaffMap_(false)[ownerCode];
@@ -2262,6 +2288,7 @@ function lookupOrder_(trackerId) {
     phoneNumber: raw['Customer Phone Number'] || '',
     creName: raw['CRE Name'] || '',
     totalOrderValue: raw['Total Order Value'] || '',
+    noChargeReason: String(raw['No Charge Reason'] || ''),
     advanceReceived: raw['Advance Received'] || '',
     advancePct: toPercentDisplay(raw['Advance % of Total']),
     status: raw['Status'] || '',
