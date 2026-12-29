@@ -1,20 +1,14 @@
 /**
- * Product targets + sales comparison for the sales team (29 Dec 2026, Hari)
- * ========================================================================
- * CREs sell different products, so besides the overall target (SalesTeam.js)
- * the sales head can give each person, or themselves, a monthly target on a
- * single product: a number of orders, an order value, or both. Product targets
- * stand next to the overall target; they don't have to add up to it.
- *
- * TAB (created on first save): Sales Product Targets
- *   Month | Head Code | Staff Code | Product | Orders Target | Order Value Target | Set By | Set At
- *   A removed target keeps its row with both numbers at 0.
+ * What each CRE sells, product by product, and how it compares (29 Dec 2026, Hari)
+ * ================================================================================
+ * Used by the My team tab and by the progress against the monthly commitment
+ * (SalesCommit.js).
  *
  * VALUE PER PRODUCT: an order has one total, not a price per product. With one
  * product the whole total is that product's. With several, the total is shared
  * out by quantity x the product's usual unit price (the median over orders with
- * only that product), so the parts always add up to the real total.
- * An order counts once for each product on it.
+ * only that product), so the parts always add up to the real total. Quantities
+ * need no estimate.
  *
  * COMPARISON, for this week and for the month:
  *   prev   the same stretch of last week / last month (up to the same day and time)
@@ -22,24 +16,9 @@
  *   all    everything since their first order in the tracker
  * Cancelled orders are left out. Orders count for whoever owns them now.
  */
-var SP_SHEET = 'Sales Product Targets';
-var SP_HEADERS = ['Month', 'Head Code', 'Staff Code', 'Product', 'Orders Target', 'Order Value Target', 'Set By', 'Set At'];
 var SP_MIN_HISTORY_DAYS = 14; // less than this is too little to call a usual pace
 
 function spKey_(name) { return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
-
-function spReadTargets_() {
-  var tz = Session.getScriptTimeZone();
-  return stRows_(SP_SHEET, SP_HEADERS.length).map(function (r, i) {
-    return { row: i + 2, month: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM') : String(r[0] || '').trim(),
-      head: stCode_(r[1]), code: stCode_(r[2]), product: String(r[3] || '').trim(), orders: Number(r[4]) || 0, value: Number(r[5]) || 0 };
-  });
-}
-/** [{ product, orders, value }] set for one person in a month by this head. */
-function spTargetsOf_(rows, head, code, month) {
-  return rows.filter(function (r) { return r.month === month && r.head === head && r.code === code && (r.orders || r.value); })
-    .map(function (r) { return { product: r.product, orders: r.orders, value: r.value }; });
-}
 
 /** { trackerId lower case: [{ key, name, qty }] }, one entry per product. */
 function spLines_() {
@@ -95,28 +74,27 @@ function spSales_(rows, staffMap) {
   return list;
 }
 
-/** Targets with what's been done in [a, b). sales = this person's own rows of spSales_. */
-function spProgress_(targets, sales, a, b) {
-  return targets.map(function (t) {
-    var key = spKey_(t.product), n = 0, v = 0;
+/** Commitment lines with what's been sold in [a, b). sales = this person's own rows of spSales_. */
+function spProgress_(lines, sales, a, b) {
+  return lines.map(function (t) {
+    var key = spKey_(t.product), q = 0, v = 0;
     sales.forEach(function (o) {
-      if (o.ms < a || o.ms >= b) return;
-      o.parts.forEach(function (p) { if (p.key === key) { n++; v += p.value; } });
+      if (o.ms >= a && o.ms < b) o.parts.forEach(function (p) { if (p.key === key) { q += p.qty; v += p.value; } });
     });
-    return { product: t.product, orders: t.orders, value: t.value, doneOrders: n, doneValue: Math.round(v) };
+    return { product: t.product, qty: t.qty, value: t.value, doneQty: q, doneValue: Math.round(v) };
   });
 }
 
 /**
  * One person's comparison for a period running [a, b): b is now for a period still going.
  * prevA/prevB is the earlier stretch. Returns { total, products: [...] }, each with
- * cur / prev / usual / all = { orders, value }; usual is null when there's too little history.
+ * cur / prev / usual / all = { orders, qty, value }; usual is null when there's too little history.
  */
 function spCompare_(sales, a, b, prevA, prevB, firstDayMs) {
   function blank(name) { return { name: name, cur: z(), prev: z(), before: z(), all: z() }; }
-  function z() { return { orders: 0, value: 0 }; }
-  function add(row, ms, value) {
-    function hit(k) { row[k].orders++; row[k].value += value; }
+  function z() { return { orders: 0, qty: 0, value: 0 }; }
+  function add(row, ms, value, qty) {
+    function hit(k) { row[k].orders++; row[k].qty += qty; row[k].value += value; }
     hit('all');
     if (ms >= a && ms < b) hit('cur');
     if (ms >= prevA && ms < prevB) hit('prev');
@@ -124,14 +102,14 @@ function spCompare_(sales, a, b, prevA, prevB, firstDayMs) {
   }
   var total = blank('All products'), by = {};
   sales.forEach(function (o) {
-    add(total, o.ms, o.total);
-    o.parts.forEach(function (p) { add(by[p.key] = by[p.key] || blank(p.name), o.ms, p.value); });
+    add(total, o.ms, o.total, o.parts.reduce(function (s, p) { return s + p.qty; }, 0));
+    o.parts.forEach(function (p) { add(by[p.key] = by[p.key] || blank(p.name), o.ms, p.value, p.qty); });
   });
   var histDays = firstDayMs ? (a - firstDayMs) / 86400000 : 0;
   var factor = histDays >= SP_MIN_HISTORY_DAYS ? (b - a) / 86400000 / histDays : 0;
   function finish(r) {
     ['cur', 'prev', 'all'].forEach(function (k) { r[k].value = Math.round(r[k].value); });
-    r.usual = factor ? { orders: Math.round(r.before.orders * factor * 10) / 10, value: Math.round(r.before.value * factor) } : null;
+    r.usual = factor ? { orders: Math.round(r.before.orders * factor * 10) / 10, qty: Math.round(r.before.qty * factor * 10) / 10, value: Math.round(r.before.value * factor) } : null;
     delete r.before;
     return r;
   }
@@ -150,54 +128,4 @@ function spPersonCompare_(sales, month, weekMs, nowMs, tz) {
     month: mA > nowMs ? null : spCompare_(sales, mA, end, pA, running ? Math.min(pA + (nowMs - mA), mA) : mA, firstDay),
     week: running ? spCompare_(sales, weekMs, nowMs, weekMs - 7 * D, nowMs - 7 * D, firstDay) : null
   };
-}
-
-/** One person's own product targets for this month, with progress (My performance). */
-function spPersonalProducts_(code, month, staffMap, orderRows, a, b) {
-  var head = stReportsTo_(staffMap)[code] || code;
-  if (head === code && !stTeamOf_(code, staffMap).length) return []; // not in a team any more
-  var targets = spTargetsOf_(spReadTargets_(), head, code, month);
-  if (!targets.length) return [];
-  return spProgress_(targets, spSales_(orderRows, staffMap).filter(function (o) { return o.owner === code; }), a, b);
-}
-
-/**
- * The head: form = { month, staffCode, items: [{ product, orders, value }] }.
- * The list replaces that person's product targets for the month.
- */
-function setProductTargets_(form) {
-  form = form || {};
-  return stLocked_(function () {
-    var me = CURRENT_STAFF_, staffMap = getStaffMap_(true), month = stRequireEditable_(form.month), code = stCode_(form.staffCode);
-    var codes = stTeamOf_(me.code, staffMap);
-    if (!codes.length) throw new Error('Only the sales head can set product targets.');
-    if (code !== me.code && codes.indexOf(code) === -1) throw new Error('That person isn’t in your team any more. Refresh and try again.');
-    var rows = spReadTargets_().filter(function (r) { return r.month === month && r.head === me.code && r.code === code; });
-    var names = {}, want = {};
-    getProductList_().forEach(function (p) { names[spKey_(p)] = String(p).trim(); });
-    rows.forEach(function (r) { names[spKey_(r.product)] = names[spKey_(r.product)] || r.product; }); // a retired product may stay
-    (form.items || []).forEach(function (it) {
-      var key = spKey_(it.product);
-      if (!names[key]) throw new Error('Choose a product from the list.');
-      if (want[key]) throw new Error(names[key] + ' is in the list twice.');
-      var n = String(it.orders === null || it.orders === undefined ? '' : it.orders).replace(/[,\s]/g, '');
-      if (n !== '' && (!/^\d+$/.test(n) || Number(n) > 100000)) throw new Error('Enter the number of orders for ' + names[key] + ' as a whole number.');
-      var v = stAmount_(it.value, 'order value target for ' + names[key]);
-      if (!Number(n) && !v) throw new Error('Enter a number of orders or an order value for ' + names[key] + '.');
-      want[key] = { product: names[key], orders: Number(n), value: v };
-    });
-    var sheet = stSheet_(SP_SHEET, SP_HEADERS), seen = {};
-    function vals(w) { return [month, me.code, code, w.product, w.orders, w.value, stWho_(), new Date()]; }
-    rows.forEach(function (r) {
-      var key = spKey_(r.product), w = !seen[key] && want[key] || { product: r.product, orders: 0, value: 0 };
-      seen[key] = true;
-      if (w.orders === r.orders && w.value === r.value) return;
-      sheet.getRange(r.row, 1).setNumberFormat('@');
-      sheet.getRange(r.row, 1, 1, SP_HEADERS.length).setValues([vals(w)]);
-    });
-    Object.keys(want).forEach(function (k) { if (!seen[k]) appendRowText_(sheet, vals(want[k]), [1]); });
-    return { month: month, staffName: staffMap[code].name, summary: Object.keys(want).map(function (k) {
-      var w = want[k]; return w.product + ' ' + [w.orders ? w.orders + ' orders' : '', w.value ? 'Rs. ' + w.value : ''].filter(String).join(' / ');
-    }).join('; ') || 'none' };
-  });
 }

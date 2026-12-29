@@ -1,3 +1,5 @@
+> The targets part of this note is replaced by GO-LIVE-SALES-COMMITMENT.md: the sales head sets the targets, not the admin.
+
 # Go-live: sales head, team and targets (29 Dec 2026)
 
 ## What changes

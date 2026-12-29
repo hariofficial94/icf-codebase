@@ -2,9 +2,10 @@
   My team -- the sales head's tab on the CRE page (29 Dec 2026, Hari).
   Rail button "My team" / view-team in cre_beta.html, shown only to someone the
   Admin has put people under. Pulled in after cre_perf (uses its .pf- styles and
-  window.ICF_PERF_SHOW). Server side: getSalesTeam / setTeamShares in
-  SalesTeam.gs, setProductTargets and the comparisons in SalesProducts.gs.
-  View only: the one thing that can be changed here is the team's targets.
+  window.ICF_PERF_SHOW). Server side: getSalesTeam in SalesTeam.gs,
+  commitSalesTargets in SalesCommit.gs, the comparisons in SalesProducts.gs.
+  View only, except that the head commits the month's numbers here: products and
+  amounts, person by person. Committing emails the director a PDF.
 -->
 <style>
   .tm-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
@@ -18,10 +19,6 @@
   .tm-att .ok { color: var(--text-3); }
   .tm-btns { display: flex; gap: 8px; flex-wrap: wrap; }
   .tm-track { background: var(--surface-2); border-radius: 4px; overflow: hidden; }
-  .tm-split { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 170px) minmax(0, 170px); gap: 8px 10px; align-items: center; margin-top: 14px; max-width: 560px; font-size: 13px; }
-  .tm-split .h { font-size: 11.5px; color: var(--text-3); font-weight: 600; }
-  .tm-split .keep { font-weight: 700; font-variant-numeric: tabular-nums; }
-  .tm-split .keep.bad { color: var(--red); }
   .tm-warn { margin-top: 10px; font-size: 12.5px; color: var(--red); font-weight: 600; }
   .tm-order { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; text-align: left; padding: 9px 4px; background: none; border: none; border-top: 1px solid var(--border); cursor: pointer; font-size: 13px; }
   .tm-order:hover { background: var(--surface-2); }
@@ -38,9 +35,14 @@
   .tm-table th:first-child, .tm-table td:first-child { text-align: left; white-space: normal; padding-left: 0; }
   .tm-table .s { display: block; font-size: 11.5px; color: var(--text-2); }
   .tm-table tr.all td { font-weight: 700; } .tm-table tr.all .s { font-weight: 400; }
-  .tm-prow { display: grid; grid-template-columns: minmax(0, 1fr) 90px 140px auto; gap: 8px; align-items: center; margin-top: 8px; max-width: 760px; }
-  .tm-prow.h { font-size: 11.5px; color: var(--text-3); font-weight: 600; margin-top: 14px; }
-  @media (max-width: 600px) { .tm-prow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; } .tm-prow select { grid-column: 1 / -1; } .tm-prow.h { display: none; } }
+  .tm-commit { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+  .tm-commit th { font-size: 11.5px; font-weight: 600; color: var(--text-3); text-align: left; padding: 6px 6px 4px 0; }
+  .tm-commit td { padding: 4px 8px 4px 0; vertical-align: middle; }
+  .tm-commit td:first-child .inp { min-width: 190px; }
+  .tm-commit .inp { width: 100%; } .tm-commit td.n { width: 120px; } .tm-commit td.m { width: 130px; }
+  .tm-commit .t { width: 110px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tm-commit .sec td { padding-top: 14px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .tm-ok { margin-top: 10px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
 </style>
 <script>
 (function () {
@@ -58,7 +60,7 @@
       '<select class="inp tb-select" id="tmMonth" title="Month"></select><span class="pf-period" id="tmAsOf"></span></div>' +
     '<div class="err" id="tmErr"></div><div id="tmOut"><div class="loading">Loading your team…</div></div>';
 
-  var last = null, seq = 0, month = '', editing = false, openList = '', panel = '', draft = null, span = 'month';
+  var last = null, seq = 0, month = '', openList = '', panel = '', draft = null, note = '', span = 'month';
 
   function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
   function monthName(m) { return MON[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
@@ -66,6 +68,7 @@
   function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
 
   function count(n) { return plural(n, 'order'); }
+  function pieces(n) { return Number(n).toLocaleString('en-IN'); }
   /** Change against an earlier figure, as text with a direction, never by colour alone. */
   function change(now, was) {
     if (!was) return now ? '<span class="tm-up">▲ new</span>' : '';
@@ -87,27 +90,74 @@
   function targetCard(d) {
     var sum = { value: 0, collected: 0 };
     d.people.forEach(function (p) { sum.value += p.month.value; sum.collected += p.month.collected; });
-    var over = [];
-    if (d.overValue) over.push(inr(d.overValue) + ' of order value');
-    if (d.overCollect) over.push(inr(d.overCollect) + ' of collection');
-    var h = '<div class="pf-card pf-wide"><div class="pf-head"><div><h4>Whole team, ' + esc(monthName(d.month)) + '</h4>' +
-      '<div class="sub">' + (d.team ? 'Target set by the admin' : 'The admin hasn’t set a target for this month yet') + '</div></div>' +
-      (d.canSplit && !editing ? '<button class="btn sm" type="button" id="tmSplit" style="margin-left:auto;">Split the target</button>' : '') + '</div>' + bars(sum, d.team);
-    if (over.length) h += '<div class="tm-warn">You’ve given out ' + over.join(' and ') + ' more than the team target. Split it again.</div>';
-    if (editing && d.canSplit) {
-      h += '<div class="tm-split"><span></span><span class="h">Order value (₹)</span><span class="h">Collection (₹)</span>';
-      d.people.forEach(function (p) {
-        if (p.isHead) return;
-        var t = p.target || {};
-        h += '<b>' + esc(p.name) + '</b>' + ['value', 'collect'].map(function (k) {
-          return '<input class="inp" inputmode="numeric" data-share="' + esc(p.code) + '" data-k="' + k + '" aria-label="' + esc(p.name + (k === 'value' ? ' order value target' : ' collection target')) + '" value="' + (t[k] ? Number(t[k]).toLocaleString('en-IN') : '') + '">';
-        }).join('');
-      });
-      h += '<b>You keep</b><span class="keep" id="tmKeepV"></span><span class="keep" id="tmKeepC"></span></div>' +
-        '<div class="err" id="tmSplitErr"></div>' +
-        '<div class="tm-btns" style="margin-top:14px;"><button class="btn primary sm" type="button" id="tmSave">Save the split</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
-    }
+    var c = d.commit, h = '<div class="pf-card pf-wide"><div class="pf-head"><div><h4>Team commitment, ' + esc(monthName(d.month)) + '</h4>' +
+      '<div class="sub">' + (c ? 'Committed ' + esc(c.at) + (c.version > 1 ? ', revision ' + (c.version - 1) : '') : d.canCommit ? 'Nothing committed for this month yet' : 'Nothing was committed for this month') + '</div></div>' +
+      (d.canCommit && !draft ? '<div class="tm-btns" style="margin-left:auto;">' + (c ? '<button class="btn ghost sm" type="button" id="tmMail">Email the PDF again</button>' : '') +
+        '<button class="btn sm' + (c ? '' : ' primary') + '" type="button" id="tmEdit">' + (c ? 'Revise' : 'Set the targets') + '</button></div>' : '') + '</div>';
+    if (note) h += '<div class="tm-ok" role="status">' + esc(note) + '</div>';
+    h += '<div class="err" id="tmMailErr"></div>';
+    if (draft) return h + commitForm(d) + '</div>';
+    h += bars(sum, d.team) + (c && c.lines.length ? '<div class="tm-h5">Products, whole team</div><div class="pf-bars" style="margin-top:6px;">' + productBars(teamLines(d)) + '</div>' : '');
+    if (d.gone.length) h += '<div class="tm-warn">' + esc(d.gone.join(' and ')) + ' had a share but isn’t in your team any more. Revise the commitment to give it to someone else.</div>';
     return h + '</div>';
+  }
+  /** Everyone's lines added up, product by product. */
+  function teamLines(d) {
+    var by = {}, out = [];
+    d.people.forEach(function (p) {
+      p.products.forEach(function (t) {
+        var k = t.product + (t.qty ? '|q' : '|v');
+        if (!by[k]) out.push(by[k] = { product: t.product, qty: 0, value: 0, doneQty: 0, doneValue: 0 });
+        ['qty', 'value', 'doneQty', 'doneValue'].forEach(function (f) { by[k][f] += t[f]; });
+      });
+    });
+    return out;
+  }
+
+  // The form: a row per product, a column per person. draft = { rows: [{ product, m: 'qty'|'value', by: { code: text } }], over: { value: { code }, collect: { code } } }
+  function toDraft(c) {
+    var x = { rows: [], over: { value: {}, collect: {} } }, by = {};
+    function txt(n) { return n ? Number(n).toLocaleString('en-IN') : ''; }
+    if (c) {
+      c.lines.forEach(function (l) {
+        var m = l.qty ? 'qty' : 'value', k = l.product + '|' + m;
+        if (!by[k]) x.rows.push(by[k] = { product: l.product, m: m, by: {} });
+        by[k].by[l.code] = txt(l[m]);
+      });
+      Object.keys(c.overall).forEach(function (code) { x.over.value[code] = txt(c.overall[code].value); x.over.collect[code] = txt(c.overall[code].collect); });
+    }
+    if (!x.rows.length) x.rows.push(newRow());
+    return x;
+  }
+  function newRow() { return { product: '', m: 'qty', by: {} }; }
+  function commitForm(d) {
+    var names = d.catalog.slice();
+    draft.rows.forEach(function (r) { if (r.product && names.indexOf(r.product) === -1) names.push(r.product); });
+    function cells(attr, vals, label) {
+      return d.people.map(function (p) { return '<td class="n"><input class="inp" inputmode="numeric" ' + attr + ' data-c="' + esc(p.code) + '" aria-label="' + esc(label + ', ' + p.name) + '" value="' + esc(vals[p.code] || '') + '"></td>'; }).join('');
+    }
+    var who = d.directors.length ? d.directors.join(' and ') : '';
+    return '<div class="tm-scroll"><table class="tm-commit"><thead><tr><th>Product</th><th>Target in</th>' + d.people.map(function (p) { return '<th>' + esc(p.name) + (p.isHead ? ' (you)' : '') + '</th>'; }).join('') + '<th>Team</th><th></th></tr></thead><tbody>' +
+      draft.rows.map(function (r, i) {
+        return '<tr data-row="' + i + '"><td><select class="inp" data-f="product" aria-label="Product"><option value="">Choose a product</option>' +
+          names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === r.product ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></td>' +
+          '<td class="m"><select class="inp" data-f="m" aria-label="Target in"><option value="qty">Number</option><option value="value"' + (r.m === 'value' ? ' selected' : '') + '>Value (₹)</option></select></td>' +
+          cells('data-f="n"', r.by, r.product || 'Product') + '<td class="t" data-t="' + i + '"></td><td><button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Remove this product">✕</button></td></tr>';
+      }).join('') +
+      '<tr><td colspan="' + (d.people.length + 4) + '"><button class="btn sm" type="button" id="tmAdd">Add a product</button>' + (!d.commit && d.lastCommit ? ' <button class="btn sm" type="button" id="tmLast">Start from last month’s</button>' : '') + '</td></tr>' +
+      '<tr class="sec"><td colspan="' + (d.people.length + 4) + '">Overall, if you also agree an amount</td></tr>' +
+      '<tr><td colspan="2">Order value (₹)</td>' + cells('data-o="value"', draft.over.value, 'Order value') + '<td class="t" data-t="value"></td><td></td></tr>' +
+      '<tr><td colspan="2">Money collected (₹)</td>' + cells('data-o="collect"', draft.over.collect, 'Money collected') + '<td class="t" data-t="collect"></td><td></td></tr>' +
+      '</tbody></table></div><div class="err" id="tmErr2"></div>' +
+      '<div class="pf-note">' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
+      '<div class="tm-btns" style="margin-top:12px;"><button class="btn primary sm" type="button" id="tmCommit">' + (who ? 'Commit and email the PDF' : 'Commit') + '</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
+  }
+  function totals() {
+    function sum(o) { return last.people.reduce(function (s, p) { return s + amount(o[p.code]); }, 0); }
+    C.each(view.querySelectorAll('[data-t]'), function (el) {
+      var k = el.getAttribute('data-t'), row = draft.rows[k], n = sum(row ? row.by : draft.over[k]);
+      el.textContent = isNaN(n) ? 'Numbers only' : row && row.m === 'qty' ? pieces(n) : inr(n);
+    });
   }
 
   function personCard(d, p) {
@@ -115,32 +165,30 @@
       return '<div><div class="l">' + l + '</div><div class="v">' + inr(x.value) + '</div><div class="o">' + count(x.orders) + '</div>' +
         (cmp ? '<div class="p">' + was + ' ' + inr(cmp.total.prev.value) + ' ' + change(cmp.total.cur.value, cmp.total.prev.value) + '</div>' : '') + '</div>';
     }
-    var c = p.compare, dis = editing || draft ? ' disabled' : '';
-    function tab(kind, label) { return '<button class="btn sm" type="button" data-panel="' + kind + '" data-code="' + esc(p.code) + '"' + dis + '>' + (openList === p.code && panel === kind ? { orders: 'Hide open orders', compare: 'Hide comparison', products: 'Close product targets' }[kind] : label) + '</button>'; }
+    var c = p.compare, dis = draft ? ' disabled' : '';
+    function tab(kind, label) { return '<button class="btn sm" type="button" data-panel="' + kind + '" data-code="' + esc(p.code) + '"' + dis + '>' + (openList === p.code && panel === kind ? { orders: 'Hide open orders', compare: 'Hide comparison' }[kind] : label) + '</button>'; }
     var a = p.attention, att = [];
     if (a.pay) att.push(plural(a.pay, 'order') + ' waiting for the customer’s payment');
     if (a.delivery) att.push(plural(a.delivery, 'delivery').replace('deliverys', 'deliveries') + ' not updated for over 3 days');
     if (a.docs) att.push(plural(a.docs, 'order') + ' stuck, PO not uploaded');
     return '<div class="pf-card"><div class="tm-name">' + esc(p.name) + (p.isHead ? ' <span class="chip">' + (d.isMe ? 'You' : 'Sales head') + '</span>' : '') + '</div>' +
       '<div class="tm-nums">' + cell('Today', p.today) + cell('This week', p.week, c.week, 'Same days last week') + cell(esc(monthName(d.month)), p.month, c.month, d.month === thisMonth(d) ? 'Same days last month' : 'Month before') + '</div>' +
-      (d.team && !p.target ? '<div class="pf-note">No share of the target given yet.</div>' : '') + bars(p.month, p.target) +
-      (p.products.length ? '<div class="tm-h5">Product targets</div><div class="pf-bars" style="margin-top:6px;">' + productBars(p) + '</div>' : '') +
+      (d.commit && !p.target && !p.products.length ? '<div class="pf-note">No target given for this month.</div>' : '') + bars(p.month, p.target) +
+      (p.products.length ? '<div class="tm-h5">Products</div><div class="pf-bars" style="margin-top:6px;">' + productBars(p.products) + '</div>' : '') +
       '<div class="tm-att">' + (att.length ? att.map(function (x) { return '<span class="red">' + esc(x) + '</span>'; }).join('') : '<span class="ok">Nothing needs attention</span>') +
         '<span>' + (p.outstanding ? inr(p.outstanding) + ' still to collect on ' + plural(p.outstandingOrders, 'order') : 'Nothing left to collect') + '</span></div>' +
-      '<div class="tm-btns">' + tab('orders', 'Open orders (' + p.orders.length + ')') + tab('compare', 'Compare products') + (d.canSetProducts ? tab('products', 'Set product targets') : '') +
+      '<div class="tm-btns">' + tab('orders', 'Open orders (' + p.orders.length + ')') + tab('compare', 'Compare products') +
         '<button class="btn sm" type="button" data-perf="' + esc(p.code) + '" data-name="' + esc(p.name) + '">Full performance</button></div></div>';
   }
 
-  function productBars(p) {
-    return p.products.map(function (t) {
-      return (t.orders ? bar(esc(t.product), t.doneOrders, t.orders, 'var(--leaf)', count) : '') + (t.value ? bar(esc(t.product), t.doneValue, t.value, 'var(--leaf)') : '');
-    }).join('');
+  function productBars(lines) {
+    return lines.map(function (t) { return t.qty ? bar(esc(t.product), t.doneQty, t.qty, 'var(--leaf)', pieces) : bar(esc(t.product), t.doneValue, t.value, 'var(--leaf)'); }).join('');
   }
 
   function detailCard(d) {
     var p = d.people.filter(function (x) { return x.code === openList; })[0];
     if (!p) return '';
-    return panel === 'compare' ? compareCard(d, p) : panel === 'products' ? (d.canSetProducts && draft ? productsCard(d, p) : '') : ordersCard(p);
+    return panel === 'compare' ? compareCard(d, p) : ordersCard(p);
   }
 
   function dateName(ymd) { return Number(ymd.slice(8)) + ' ' + monthName(ymd.slice(0, 7)); }
@@ -150,7 +198,7 @@
       '<div class="sub">' + (p.compare.since ? 'Against earlier sales, and everything since ' + p.name.split(' ')[0] + '’s first order in the tracker on ' + dateName(p.compare.since) : 'No orders in the tracker yet') + '</div></div>' +
       (p.compare.week ? '<div class="tm-btns" style="margin-left:auto;"><button class="btn sm' + (week ? ' primary' : '') + '" type="button" data-span="week">Week</button><button class="btn sm' + (week ? '' : ' primary') + '" type="button" data-span="month">Month</button></div>' : '') + '</div>';
     if (!c || !p.compare.since) return h + '<div class="pf-empty">Nothing to compare yet.</div></div>';
-    function td(x, was) { return '<td>' + (x ? inr(x.value) + '<span class="s">' + count(x.orders) + (was ? ' ' + change(was.value, x.value) : '') + '</span>' : '–') + '</td>'; }
+    function td(x, was) { return '<td>' + (x ? inr(x.value) + '<span class="s">' + pieces(x.qty) + ' sold in ' + count(x.orders) + (was ? ' ' + change(was.value, x.value) : '') + '</span>' : '–') + '</td>'; }
     function row(r, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + esc(r.name) + '</td>' + td(r.cur) + td(r.prev, r.cur) + td(r.usual, r.cur) + td(r.all) + '</tr>'; }
     var part = week || d.month === thisMonth(d);
     return h + '<div class="tm-scroll"><table class="tm-table"><thead><tr><th>Product</th><th>' + (week ? 'This week' : esc(monthName(d.month))) + '</th><th>' + (week ? 'Last week' : 'Month before') + (part ? ',<br>same days' : '') + '</th><th>Their usual<br>for as many days</th><th>All orders so far</th></tr></thead><tbody>' +
@@ -158,27 +206,6 @@
       '<div class="pf-note">The arrows show how ' + (week ? 'this week' : esc(monthName(d.month))) + '’s order value compares with that column. “Usual” is their own average before ' + (week ? 'this week' : 'this month') + (c.total.usual ? '' : '; there isn’t enough history for it yet') + '.</div></div>';
   }
   function thisMonth(d) { return d.months[2]; }
-
-  function productsCard(d, p) {
-    var names = d.catalog.slice();
-    draft.forEach(function (r) { if (r.product && names.indexOf(r.product) === -1) names.push(r.product); });
-    return '<div class="pf-card pf-wide" id="tmDetail" style="margin-top:14px;"><h4>Product targets for ' + esc(p.name) + ', ' + esc(monthName(d.month)) + '</h4>' +
-      '<div class="sub">Give a number of orders, an order value, or both. These sit alongside the overall target.</div>' +
-      '<div class="tm-prow h"><span>Product</span><span>Orders</span><span>Order value (₹)</span><span></span></div>' +
-      draft.map(function (r, i) {
-        return '<div class="tm-prow" data-row="' + i + '"><select class="inp" data-f="product" aria-label="Product"><option value="">Choose a product</option>' +
-          names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === r.product ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
-          '<input class="inp" inputmode="numeric" data-f="orders" placeholder="Orders" aria-label="Number of orders" value="' + esc(r.orders) + '">' +
-          '<input class="inp" inputmode="numeric" data-f="value" placeholder="Value ₹" aria-label="Order value" value="' + esc(r.value) + '">' +
-          '<button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Remove this product">✕</button></div>';
-      }).join('') +
-      '<div class="tm-btns" style="margin-top:10px;"><button class="btn sm" type="button" id="tmPAdd">Add a product</button>' +
-      (!p.products.length && p.lastProducts.length ? '<button class="btn sm" type="button" id="tmPLast">Start from last month’s</button>' : '') + '</div>' +
-      '<div class="err" id="tmPErr"></div><div class="tm-btns" style="margin-top:14px;"><button class="btn primary sm" type="button" id="tmPSave">Save product targets</button><button class="btn ghost sm" type="button" id="tmPCancel">Cancel</button></div></div>';
-  }
-  function toDraft(list) {
-    return list.map(function (t) { return { product: t.product, orders: t.orders || '', value: t.value ? Number(t.value).toLocaleString('en-IN') : '' }; });
-  }
 
   function ordersCard(p) {
     return '<div class="pf-card pf-wide" id="tmDetail" style="margin-top:14px;"><h4>' + esc(p.name) + '’s open orders</h4><div class="sub">Those needing attention first. Tap one to see it.</div><div style="margin-top:10px;">' +
@@ -198,21 +225,8 @@
     $('tmHead').value = d.head.code;
     $('tmAsOf').textContent = 'updated ' + d.asOf;
     $('tmOut').innerHTML = targetCard(d) + '<div class="tm-people">' + d.people.map(function (p) { return personCard(d, p); }).join('') + '</div>' + detailCard(d) +
-      '<div class="pf-note">Order value counts orders by the day they were logged, without cancelled ones. Collected is money Accounts verified; Flipkart settlements aren’t included. An order with several products counts once for each; its value is shared out by quantity and usual price, so product values on those orders are estimates.</div>';
-    if (editing) keep();
-  }
-
-  // What stays with the head, as the shares are typed.
-  function keep() {
-    var left = { value: last.team.value, collect: last.team.collect }, ok = true;
-    C.each(view.querySelectorAll('[data-share]'), function (i) { left[i.getAttribute('data-k')] -= amount(i.value); });
-    [['value', 'tmKeepV'], ['collect', 'tmKeepC']].forEach(function (x) {
-      var el = $(x[1]), v = left[x[0]], bad = !(v >= 0);
-      if (!el) return;
-      el.textContent = isNaN(v) ? 'Numbers only' : v < 0 ? inr(-v) + ' too much' : inr(v);
-      el.classList.toggle('bad', bad); if (bad) ok = false;
-    });
-    if ($('tmSave')) $('tmSave').disabled = !ok;
+      '<div class="pf-note">Order value counts orders by the day they were logged, without cancelled ones. Collected is money Accounts verified; Flipkart settlements aren’t included. Product numbers count pieces, not orders. When an order has several products, its value is shared out by quantity and usual price, so product values on those orders are estimates.</div>';
+    if (draft) totals();
   }
 
   function load() {
@@ -224,58 +238,72 @@
       .getSalesTeam({ month: month, headCode: $('tmHead').value || '' });
   }
 
-  $('tmMonth').addEventListener('change', function () { month = this.value; editing = false; closePanel(); load(); });
-  $('tmHead').addEventListener('change', function () { editing = false; closePanel(); load(); });
-  function closePanel() { openList = ''; panel = ''; draft = null; }
-  view.addEventListener('input', function (e) { if (e.target.hasAttribute('data-share')) keep(); else if (e.target.hasAttribute('data-f')) typed(e.target); });
-  view.addEventListener('change', function (e) { if (e.target.hasAttribute('data-f')) typed(e.target); });
-  function typed(el) { draft[Number(el.parentNode.getAttribute('data-row'))][el.getAttribute('data-f')] = el.value; }
+  $('tmMonth').addEventListener('change', function () { month = this.value; note = ''; closeForm(); load(); });
+  $('tmHead').addEventListener('change', function () { note = ''; closeForm(); load(); });
+  function closeForm() { openList = ''; panel = ''; draft = null; }
+  function typed(el) {
+    if (!draft) return;
+    var f = el.getAttribute('data-f'), o = el.getAttribute('data-o'), c = el.getAttribute('data-c');
+    if (o) draft.over[o][c] = el.value;
+    else if (f) { var row = draft.rows[Number(el.closest('[data-row]').getAttribute('data-row'))]; if (f === 'n') row.by[c] = el.value; else row[f] = el.value; }
+    else return;
+    totals();
+  }
+  view.addEventListener('input', function (e) { typed(e.target); });
+  view.addEventListener('change', function (e) { typed(e.target); });
   view.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
-    if (b.id === 'tmSplit') { editing = true; closePanel(); render(); var f = view.querySelector('[data-share]'); if (f) f.focus(); }
-    else if (b.id === 'tmCancel') { editing = false; render(); }
-    else if (b.id === 'tmSave') save(b);
+    if (b.id === 'tmEdit') { closeForm(); note = ''; draft = toDraft(last.commit); render(); }
+    else if (b.id === 'tmCancel') { closeForm(); render(); }
+    else if (b.id === 'tmAdd') { draft.rows.push(newRow()); render(); }
+    else if (b.id === 'tmLast') { draft = toDraft(last.lastCommit); render(); }
+    else if (b.hasAttribute('data-del')) { draft.rows.splice(Number(b.getAttribute('data-del')), 1); render(); }
+    else if (b.id === 'tmCommit') commit(b);
+    else if (b.id === 'tmMail') mailAgain(b);
     else if (b.hasAttribute('data-open')) C.openOrder(b.getAttribute('data-open'));
     else if (b.hasAttribute('data-perf')) { C.go('perf'); window.ICF_PERF_SHOW(b.getAttribute('data-perf'), b.getAttribute('data-name')); }
     else if (b.hasAttribute('data-span')) { span = b.getAttribute('data-span'); render(); }
     else if (b.hasAttribute('data-panel')) {
       var c = b.getAttribute('data-code'), k = b.getAttribute('data-panel');
-      if (openList === c && panel === k) closePanel();
-      else {
-        openList = c; panel = k;
-        if (k === 'products') { draft = toDraft(last.people.filter(function (x) { return x.code === c; })[0].products); if (!draft.length) draft.push({ product: '', orders: '', value: '' }); }
-      }
+      if (openList === c && panel === k) closeForm();
+      else { openList = c; panel = k; }
       render();
       if (openList) $('tmDetail').scrollIntoView({ block: 'nearest' });
     }
-    else if (b.id === 'tmPAdd') { draft.push({ product: '', orders: '', value: '' }); render(); }
-    else if (b.id === 'tmPLast') { draft = toDraft(last.people.filter(function (x) { return x.code === openList; })[0].lastProducts); render(); }
-    else if (b.hasAttribute('data-del')) { draft.splice(Number(b.getAttribute('data-del')), 1); render(); }
-    else if (b.id === 'tmPCancel') { closePanel(); render(); }
-    else if (b.id === 'tmPSave') saveProducts(b);
   });
 
-  function save(btn) {
-    var by = {};
-    C.each(view.querySelectorAll('[data-share]'), function (i) {
-      var c = i.getAttribute('data-share'); by[c] = by[c] || { staffCode: c }; by[c][i.getAttribute('data-k')] = i.value;
+  function commit(btn) {
+    // A name without a number, or a number without a name, is a slip, not something to drop quietly.
+    var bad = '', lines = [], codes = last.people.map(function (p) { return p.code; });
+    draft.rows.forEach(function (r) {
+      var given = codes.filter(function (c) { return String(r.by[c] || '').trim() !== ''; });
+      if (!r.product && given.length) bad = 'Choose the product for every row that has a number.';
+      else if (r.product && !given.some(function (c) { return amount(r.by[c]) !== 0; })) bad = 'Give ' + r.product + ' a number for at least one person, or remove it.';
+      given.forEach(function (c) { var l = { staffCode: c, product: r.product }; l[r.m] = r.by[c]; lines.push(l); });
     });
-    C.busy(btn, 'Saving…');
+    if (bad) { C.showErr($('tmErr2'), bad); return; }
+    C.busy(btn, 'Committing…');
     var s = seq; // a sign-out or sign-in while saving makes the reply someone else's
     authRun()
-      .withSuccessHandler(function () { if (s !== seq) return; editing = false; load(); })
-      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmSplitErr'), C.errText(e)); })
-      .setTeamShares({ month: last.month, shares: Object.keys(by).map(function (c) { return by[c]; }) });
+      .withSuccessHandler(function (r) {
+        if (s !== seq) return;
+        closeForm();
+        note = 'Committed. ' + (r.emailedTo.length ? 'The PDF was emailed to ' + r.emailedTo.join(' and ') + '.' : r.mailError);
+        load();
+        if (window.ICF_TARGET_RELOAD) window.ICF_TARGET_RELOAD();
+      })
+      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmErr2'), C.errText(e)); })
+      .commitSalesTargets({ month: last.month, baseVersion: last.commit ? last.commit.version : 0, lines: lines,
+        overall: codes.map(function (c) { return { staffCode: c, value: draft.over.value[c] || '', collect: draft.over.collect[c] || '' }; }) });
   }
-
-  function saveProducts(btn) {
-    C.busy(btn, 'Saving…');
+  function mailAgain(btn) {
+    C.busy(btn, 'Sending…');
     var s = seq;
     authRun()
-      .withSuccessHandler(function () { if (s !== seq) return; closePanel(); load(); })
-      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmPErr'), C.errText(e)); })
-      .setProductTargets({ month: last.month, staffCode: openList, items: draft.filter(function (r) { return r.product || r.orders || r.value; }) });
+      .withSuccessHandler(function (r) { if (s !== seq) return; note = 'The PDF was emailed to ' + r.emailedTo.join(' and ') + '.'; render(); })
+      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmMailErr'), C.errText(e)); })
+      .emailSalesCommitment({ month: last.month });
   }
 
   // The rail button appears only for someone who leads a team.
@@ -293,17 +321,17 @@
       .getMyTeamInfo();
   }
   function reset() {
-    seq++; infoSeq++; last = null; month = ''; editing = false; closePanel(); span = 'month';
+    seq++; infoSeq++; last = null; month = ''; note = ''; closeForm(); span = 'month';
     rail.style.display = 'none'; $('tmHead').innerHTML = ''; $('tmAsOf').textContent = ''; C.hideEl($('tmErr'));
     $('tmOut').style.opacity = ''; $('tmOut').innerHTML = '<div class="loading">Loading your team…</div>';
   }
   document.addEventListener('icf-signed-in', function () { reset(); if (view.classList.contains('show')) C.go('orders'); loadInfo(); });
-  rail.addEventListener('click', function () { if (!editing && !draft) load(); });
+  rail.addEventListener('click', function () { if (!draft) load(); });
   var prevReload = window.ICF_RELOAD;
   window.ICF_RELOAD = function () {
     if (prevReload) prevReload();
     loadInfo();
-    if (last && !editing && !draft && view.classList.contains('show')) load(); // never redraw over a half-typed split
+    if (last && !draft && view.classList.contains('show')) load(); // never redraw over a half-typed form
   };
   var prevClear = window.ICF_CLEAR;
   window.ICF_CLEAR = function () { if (prevClear) prevClear(); reset(); };
