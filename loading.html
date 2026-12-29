@@ -1,0 +1,256 @@
+<!--
+  Loading screen (29 Dec 2026). Not included by any page directly: Code.js
+  include('auth') puts it in front of the sign-in code, so every page has it.
+
+  Shown after signing in and when a page is reopened. Not shown for the
+  minute-by-minute refresh, or when a session that ran out is signed in again
+  (the page underneath may hold half-typed work).
+
+  auth.html drives it: start() when the sign-in check begins, begin() once we
+  know who it is, track(name) around every server call. A server call can't
+  report progress while it runs, so the bar jumps forward when a call really
+  finishes and creeps in between, going by how long that call took last time
+  on this device. It never shows 100% before the page's main list is in.
+
+  The page opens when its MAIN calls are back (see PAGES); smaller lists fill in
+  behind. A failed call counts as finished -- the page shows its own message.
+  Once everything is in, the times go to the "Load Times" tab (LoadTimes.js).
+
+  z-index: above the pages' own pop-ups (up to 6000), below maintenance (19000+).
+-->
+<style>
+  .ld { position: fixed; inset: 0; z-index: 7000; display: flex; align-items: center; justify-content: center; padding: 16px 16px 130px; background: var(--bg, #f4f6f8); color: var(--text, #222);
+        font-family: 'Inter', 'Segoe UI', Arial, sans-serif; transition: opacity 0.3s ease; }
+  .ld[hidden] { display: none; }
+  .ld.out { opacity: 0; pointer-events: none; }
+  .ld-card { width: 100%; max-width: 420px; padding: 22px; border-radius: 10px; background: var(--surface, #fff); border: 1px solid var(--border, #d5dbe0); }
+  .ld-brand { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-2, #595959); }
+  .ld-title { font-size: 18px; font-weight: 700; margin: 2px 0 16px; color: var(--text, #1F3864); }
+  .ld-bar { height: 8px; border-radius: 99px; background: var(--surface-3, #e4e8ec); overflow: hidden; }
+  .ld-fill { height: 100%; width: 0; border-radius: 99px; background: var(--leaf, #1F3864); transition: width 0.3s linear; }
+  .ld-row { display: flex; justify-content: space-between; gap: 12px; margin: 10px 0 12px; font-size: 14px; min-height: 1.4em; }
+  .ld-pct { color: var(--text-2, #595959); font-variant-numeric: tabular-nums; }
+  .ld-steps { list-style: none; margin: 0; padding: 0; font-size: 13.5px; color: var(--text-2, #595959); }
+  .ld-steps li { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+  .ld-ico { width: 14px; flex: none; text-align: center; color: var(--leaf-ink, var(--leaf, #2c7a1e)); font-weight: 700; }
+  .ld-steps li.run .ld-ico { height: 12px; width: 12px; margin: 0 1px; border: 2px solid var(--text-2, #595959); border-right-color: transparent; border-radius: 50%; animation: ldSpin 0.8s linear infinite; }
+  @keyframes ldSpin { to { transform: rotate(360deg); } }
+  .ld-road { position: absolute; left: 0; right: 0; bottom: 30px; height: 70px; border-bottom: 2px solid var(--border-2, #b9c1c9); }
+  .ld-gate { position: absolute; right: 24px; bottom: 0; width: 8px; height: 56px; background: var(--text-2, #7a8590); }
+  .ld-gate span { position: absolute; right: -8px; bottom: 58px; font-size: 12px; color: var(--text-2, #595959); }
+  .ld-truck { position: absolute; left: 0; bottom: -2px; transition: left 0.3s linear; }
+  @media (prefers-reduced-motion: reduce) { .ld-road { display: none; } .ld, .ld-fill { transition: none; } .ld-steps li.run .ld-ico { animation: none; } }
+</style>
+
+<div class="ld" id="ld" hidden>
+  <div class="ld-card">
+    <div class="ld-brand">ICF GROUP</div>
+    <div class="ld-title" id="ldTitle"></div>
+    <div class="ld-bar"><div class="ld-fill" id="ldFill"></div></div>
+    <div class="ld-row"><span id="ldLabel" role="status" aria-live="polite"></span><span class="ld-pct" id="ldPct"></span></div>
+    <ul class="ld-steps" id="ldSteps"></ul>
+  </div>
+  <div class="ld-road" aria-hidden="true">
+    <div class="ld-gate"><span>Gate</span></div>
+    <svg class="ld-truck" id="ldTruck" width="84" height="50" viewBox="0 0 84 50">
+      <rect x="2" y="6" width="50" height="34" rx="3" style="fill: var(--leaf, #1F3864)"></rect>
+      <path d="M55 16 h14 l11 12 v12 h-25 z" style="fill: var(--leaf-b, #2E74B5)"></path>
+      <path d="M60 20 h7 l7 8 h-14 z" style="fill: var(--surface, #fff)"></path>
+      <g style="fill: var(--text, #222)"><circle cx="16" cy="42" r="7"></circle><circle cx="66" cy="42" r="7"></circle></g>
+    </svg>
+  </div>
+</div>
+
+<script>
+(function () {
+  // main: the calls that must be back before the page opens. Several choices
+  //       because the classic and new layouts ask for different things; the
+  //       first one whose calls were all made counts.
+  // steps: [label, calls, words shown while it runs]. A step nobody called isn't shown.
+  // A page that isn't listed waits for all its first calls.
+  var PAGES = {
+    cre: { main: [['getMyOrders'], ['getCREActionItems']], steps: [
+      ['Your orders', ['getMyOrders', 'getCreSummary'], ['Collecting your orders…']],
+      ['Follow-ups and payments due', ['getCREActionItems', 'getPendingPayments', 'getCrePayAlerts'], ['Checking who to call today…']],
+      ['Approvals and returns', ['getAccessApprovalsPanel', 'getCancellationPanel', 'getCrePaymentRequests', 'getCreStandbyPanel', 'getReturnsPanel'], ['Checking your requests…']],
+      ['Product list', ['getProductCatalog', 'getOrderTypeOptions'], ['Getting the product list…']]] },
+    accounts: { main: [['getAccountsQueue'], ['getNewEnquiries', 'getPendingOrders', 'getAccountsSummary']], steps: [
+      ['Everything waiting on Accounts', ['getAccountsQueue'], ['Finding orders to verify…', 'Checking payments and refunds…', 'Checking gate passes…']],
+      ['Orders to verify', ['getNewEnquiries', 'getPendingOrders', 'getAccountsSummary'], ['Finding orders to verify…']],
+      ['Payments and refunds', ['getPendingPayments', 'getPaymentNudges', 'getRefundsToProcess', 'getFlipkartSettlements'], ['Checking payments and refunds…']],
+      ['Approvals and standby', ['getPaymentApprovalsPanel', 'getStandbyPanel'], ['Checking approvals…']]] },
+    ops: { main: [['getOpsBetaQueue'], ['getOpsQueue']], steps: [
+      ['Order queue', ['getOpsBetaQueue', 'getOpsQueue'], ['Lining up the order queue…']],
+      ['Orders coming up', ['getOpsIncoming'], ['Checking what is coming up…']],
+      ['Your requests', ['getMyOpsRequests'], ['Checking your requests…']]] },
+    gate: { main: [['getGateQueue']], steps: [
+      ['Vehicles waiting', ['getGateQueue'], ['Finding vehicles at the gate…']],
+      ['Rental trips', ['getRentalGateQueue'], ['Checking rental trips…']],
+      ['Returns coming in', ['getReturnsGate'], ['Checking returns…']]] },
+    rental: { main: [['getRentalHome']], steps: [
+      ['Rental orders, items and trips', ['getRentalHome'], ['Collecting rental orders…', 'Checking items and trips…']]] },
+    dashboard: { main: [['getDashboardData', 'getStandbyDashboard', 'getDashboardBetaInfo'], ['getDashboardData']], steps: [
+      ['Orders and money', ['getDashboardData'], ['Adding up orders and money…']],
+      ['Standby', ['getStandbyDashboard'], ['Checking orders on standby…']],
+      ['Targets', ['getDashboardBetaInfo'], ['Getting the targets…']],
+      ['Approvals waiting for you', ['getDirectorPanel'], ['Checking approvals…']]] },
+    admin: { main: [['getAdminData']], steps: [
+      ['Requests, staff and cover', ['getAdminData', 'getStandbyAdmin'], ['Finding requests waiting for you…']],
+      ['Returns and cancellations', ['getReturnsAdmin', 'getCancellationsAdmin'], ['Checking returns and cancellations…']],
+      ['Sales team and waivers', ['getSalesTeamAdmin', 'getWaiverAdmin'], ['Checking the sales team and waivers…']]] },
+    settings: { main: [['getSettingsData']], steps: [['Settings', ['getSettingsData'], ['Getting the settings…']]] }
+  };
+  var PAGE = window.ICF_PAGE || 'cre';
+  var CONF = PAGES[PAGE] || { main: [], steps: [] };
+  var DEFAULT_MS = 6000;    // guess for a call never timed on this device
+  var OPEN_MAX_MS = 45000;  // never cover the page longer than this
+  var RECORD_MAX_MS = 90000;
+  var QUIET_MS = 1500;      // no new call for this long = the page has asked for everything
+  var STORE = 'icf_load_ms';
+  var $ = function (id) { return document.getElementById(id); };
+  var run = null; // { t0, how, signInMs, plan, calls: {name: {t0, ms, failed}}, lastCall, shown, openMs }
+
+  function readTimes() { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch (e) { return {}; } }
+  var known = readTimes();
+  function est(name) { return known[name] || DEFAULT_MS; }
+  function learn(name, ms) {
+    known[name] = known[name] ? Math.round(known[name] * 0.6 + ms * 0.4) : ms;
+    try { localStorage.setItem(STORE, JSON.stringify(known)); } catch (e) {}
+  }
+
+  /** The sign-in check has begun. how: 'Signed in' | 'Reopened'. show: put the screen up now. */
+  function start(how, show) {
+    stop();
+    run = { t0: Date.now(), how: how, calls: {}, shown: 0 };
+    if (show) reveal();
+  }
+  function reveal() {
+    $('ldTitle').textContent = 'Getting your page ready\u2026';
+    $('ldSteps').innerHTML = '';
+    $('ld').classList.remove('out');
+    $('ld').hidden = false;
+    clearInterval(run.timer);
+    run.timer = setInterval(tick, 200);
+    draw();
+  }
+
+  /** Signed in: the page's first calls are about to go out. */
+  function begin(staff) {
+    if (!run || run.plan) start('Signed in');
+    run.signInMs = Date.now() - run.t0;
+    learn('signIn', run.signInMs);
+    run.plan = Date.now();
+    reveal();
+    var first = String(staff.name || '').trim().split(/\s+/)[0];
+    if (first) $('ldTitle').textContent = 'Getting your page ready, ' + first + '\u2026';
+  }
+
+  /** Around every server call. Returns the function to call when the reply is in. */
+  function track(name) {
+    var mine = run;
+    if (!mine || !mine.plan || mine.calls[name]) return function () {};
+    var c = mine.calls[name] = { t0: Date.now(), ms: null };
+    mine.lastCall = c.t0;
+    return function (failed) {
+      if (c.ms !== null) return;
+      c.ms = Date.now() - c.t0;
+      c.failed = !!failed;
+      if (!failed) learn(name, c.ms);
+      // After the page has drawn the reply, so the list is there when the screen lifts.
+      setTimeout(function () { if (run === mine) tick(); }, 0);
+    };
+  }
+
+  /** Take the screen away at once and forget this load (sign-in form coming up). */
+  function stop() {
+    if (run) clearInterval(run.timer);
+    run = null;
+    $('ld').hidden = true;
+  }
+
+  function names() { return Object.keys(run.calls); }
+  function isBack(n) { return run.calls[n].ms !== null; }
+  function mainCalls() {
+    for (var i = 0; i < CONF.main.length; i++) {
+      if (CONF.main[i].every(function (n) { return run.calls[n]; })) return CONF.main[i];
+    }
+    return null;
+  }
+  function allBack(now) {
+    return now - (run.lastCall || run.plan) > QUIET_MS && names().every(isBack);
+  }
+
+  function frac(n, now) { // 0..1 for one call; stops short of done until the reply is in
+    var c = run.calls[n];
+    return c.ms !== null ? 1 : 0.92 * (1 - Math.exp(-1.6 * (now - c.t0) / est(n)));
+  }
+
+  function tick() {
+    if (!run) return;
+    var now = Date.now();
+    if (run.openMs === undefined) {
+      if (run.plan) {
+        var main = mainCalls();
+        if ((main ? main.every(isBack) : allBack(now)) || now - run.plan > OPEN_MAX_MS) open(now);
+      }
+      draw();
+      return;
+    }
+    if (allBack(now) || now - run.plan > RECORD_MAX_MS) { clearInterval(run.timer); record(now); run = null; }
+  }
+
+  function open(now) {
+    var mine = run;
+    run.openMs = now - run.t0;
+    setTimeout(function () { // a moment at 100%, so it reads as finished
+      if (run && run !== mine) return; // a new load has started
+      $('ld').classList.add('out');
+      setTimeout(function () { if ((!run || run === mine) && $('ld').classList.contains('out')) $('ld').hidden = true; }, 300);
+    }, 400);
+  }
+
+  function text(id, s) { if ($(id).textContent !== s) $(id).textContent = s; } // unchanged text isn't read out again
+
+  function draw() {
+    var now = Date.now(), opened = run.openMs !== undefined, pct, label = '', html = '';
+    var li = function (done, s) { return '<li class="' + (done ? 'done' : 'run') + '"><span class="ld-ico">' + (done ? '\u2713' : '') + '</span>' + s + '</li>'; };
+    if (!run.plan) {
+      pct = 12 * 0.92 * (1 - Math.exp(-1.6 * (now - run.t0) / (known.signIn || 3000)));
+      label = 'Checking your sign-in\u2026';
+      html = li(false, 'Signing you in');
+    } else {
+      html = li(true, 'Signing you in');
+      CONF.steps.forEach(function (s) {
+        var on = s[1].filter(function (n) { return run.calls[n]; });
+        if (!on.length) return;
+        var done = on.every(isBack);
+        html += li(done, s[0]);
+        if (!done && !label) {
+          var f = on.reduce(function (t, n) { return t + frac(n, now); }, 0) / on.length;
+          label = s[2][Math.min(s[2].length - 1, Math.floor(f / 0.92 * s[2].length))];
+        }
+      });
+      var count = mainCalls() || names(), tot = 0, got = 0; // the bar follows what the page is waiting for
+      count.forEach(function (n) { tot += est(n); got += est(n) * frac(n, now); });
+      pct = 12 + 86 * (tot ? got / tot : 0);
+      if (opened) { pct = 100; label = label ? 'Ready. The rest will fill in.' : 'All set.'; }
+    }
+    run.shown = Math.max(run.shown, pct); // never moves backwards
+    $('ldFill').style.width = run.shown.toFixed(1) + '%';
+    $('ldTruck').style.left = 'calc((100% - 124px) * ' + (run.shown / 100).toFixed(3) + ')';
+    $('ldPct').textContent = Math.floor(run.shown) + '%';
+    text('ldLabel', label || 'Almost there\u2026');
+    if (html !== run.html) { run.html = html; $('ldSteps').innerHTML = html; } // only on a change, so the spinners don't restart
+  }
+
+  function record(now) {
+    var calls = {};
+    names().forEach(function (n) { var c = run.calls[n]; calls[n] = { ms: c.ms, failed: !!c.failed }; });
+    var last = names().reduce(function (m, n) { var c = run.calls[n]; return c.ms === null ? now : Math.max(m, c.t0 + c.ms); }, run.t0 + run.openMs);
+    window.authRun().withFailureHandler(function () { /* only a measurement */ })
+      .logLoadTimes({ page: PAGE, how: run.how, phone: window.innerWidth < 700, signInMs: run.signInMs, openMs: run.openMs, allMs: last - run.t0, calls: calls });
+  }
+
+  window.ICF_LOAD = { start: start, begin: begin, track: track, stop: stop };
+})();
+</script>
