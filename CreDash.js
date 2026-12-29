@@ -112,8 +112,14 @@ function getCrePerformance_(form) {
     .filter(function (s) { return s.active && s.role === 'CRE'; })
     .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
 
+  // A sales head (SalesTeam.js) may pick someone who reports to them; any other CRE sees only themselves.
+  var team = me.role === 'CRE' && typeof stTeamOf_ === 'function' ? stTeamOf_(me.code, staffMap) : [];
   var who;
-  if (me.role === 'CRE') who = me.code;
+  if (me.role === 'CRE') {
+    who = String(form.staffCode || '').toUpperCase();
+    if (team.indexOf(who) === -1) who = me.code;
+    creList = team.length ? [{ code: me.code, name: me.name }].concat(team.map(function (c) { return staffMap[c]; })) : [];
+  }
   else who = String(form.staffCode || '').toUpperCase() || (creList[0] ? creList[0].code : '');
   if (!who) throw new Error('No active CRE to show.');
   var whoStaff = staffMap[who] || { code: who, name: who };
@@ -134,6 +140,11 @@ function getCrePerformance_(form) {
   else if (compare === 'd90') prev = { a: cur.a - 90 * 86400000, b: cur.b - 90 * 86400000 };
   else if (compare === 'month') prev = { a: cdDayStartMs_(cdShiftMonth_(from), tz), b: cdDayStartMs_(cdShiftMonth_(to), tz) + 86400000 };
   else prev = { a: cur.a - spanDays * 86400000, b: cur.a };
+  // This month's own target, if there is one -- always the current month, whatever period is picked.
+  var month = { a: cdDayStartMs_(today.slice(0, 8) + '01', tz), b: cdDayStartMs_(today, tz) + 86400000 };
+  var target = null;
+  try { if (typeof stPersonalTarget_ === 'function') target = stPersonalTarget_(who, today.slice(0, 7), staffMap); }
+  catch (e) { Logger.log('perf target failed: ' + e); }
   function inW(w, ms) { return !!ms && ms >= w.a && ms < w.b; }
 
   // ---- read everything once ----
@@ -158,7 +169,7 @@ function getCrePerformance_(form) {
   // Activity Log -> this CRE's verified payments, and each "ask CRE to collect payment" with
   // the time of the CRE's first move (or the payment) -- or null while it's still open.
   var payments = [], asks = [], openAsk = {};
-  var earliest = Math.min(cur.a, prev.a);
+  var earliest = Math.min(cur.a, prev.a, target ? month.a : cur.a);
   var log = SpreadsheetApp.openById(SHEET_ID).getSheetByName(ACTIVITY_LOG_SHEET_NAME);
   if (log && log.getLastRow() >= 2) {
     var rows = log.getRange(2, 1, log.getLastRow() - 1, 7).getValues();
@@ -170,11 +181,8 @@ function getCrePerformance_(form) {
       var tid = String(r[5] || '').toLowerCase();
       if (ownerOf[tid] !== who) continue;
       var action = String(r[4] || ''), detail = String(r[6] || '');
-      if (action === 'Verified payment' || action === 'Recorded balance payment') {
-        var m = detail.match(/Rs\.\s*([\d,]+(?:\.\d+)?)/);
-        var amt = m && !/No advance/.test(detail) ? Number(m[1].replace(/,/g, '')) || 0 : 0;
-        if (amt) payments.push({ ms: ms, amt: amt });
-      }
+      var amt = cdPaymentAmount_(action, detail);
+      if (amt) payments.push({ ms: ms, amt: amt });
       if (action.indexOf('asked CRE to collect payment') !== -1) {
         openAsk[tid] = { ms: ms, answeredMs: null }; asks.push(openAsk[tid]); continue;
       }
@@ -244,6 +252,14 @@ function getCrePerformance_(form) {
     };
   }
   var C = stats(cur), P = stats(prev);
+  if (target) {
+    var T = stats(month);
+    target.month = today.slice(0, 7); target.doneValue = T.value; target.doneCollect = T.collected;
+  }
+
+  var productTargets = [];
+  try { if (typeof spPersonalProducts_ === 'function') productTargets = spPersonalProducts_(who, today.slice(0, 7), staffMap, data.rows, month.a, month.b); }
+  catch (e) { Logger.log('perf product targets failed: ' + e); }
 
   // ---- "right now" -- not tied to a period, so no comparison ----
   var snap = { outstanding: 0, outstandingOrders: 0, dispatchedUnpaid: 0, dispatchedUnpaidOrders: 0,
@@ -300,8 +316,9 @@ function getCrePerformance_(form) {
   function fmtD(ms) { return Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd'); }
   return {
     cre: { code: whoStaff.code, name: whoStaff.name },
-    canPick: me.role !== 'CRE',
-    cres: me.role !== 'CRE' ? creList.map(function (s) { return { code: s.code, name: s.name }; }) : [],
+    canPick: me.role !== 'CRE' || team.length > 0,
+    cres: creList.map(function (s) { return { code: s.code, name: s.name }; }),
+    target: target, productTargets: productTargets, targetMonth: today.slice(0, 7),
     from: from, to: to, days: spanDays,
     compare: compare, prevFrom: fmtD(prev.a), prevTo: fmtD(prev.b - 86400000),
     asOf: Utilities.formatDate(new Date(), tz, 'dd-MMM, hh:mm a'),
@@ -321,6 +338,13 @@ function cdShiftMonth_(ymd) {
   var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   if (monthEnd) d = last;
   return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + Math.min(d, last)).slice(-2);
+}
+
+/** Rupees in one Activity Log line that records verified money, 0 for any other line. */
+function cdPaymentAmount_(action, detail) {
+  if (action !== 'Verified payment' && action !== 'Recorded balance payment') return 0;
+  var m = detail.match(/Rs\.\s*([\d,]+(?:\.\d+)?)/);
+  return m && !/No advance/.test(detail) ? Number(m[1].replace(/,/g, '')) || 0 : 0;
 }
 
 function cdRead_(reader, who) {

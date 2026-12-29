@@ -3344,6 +3344,11 @@ function apiMap_() {
     var extraCd = creDashApiMap_();
     for (var kCd in extraCd) map[kCd] = extraCd[kCd];
   }
+  // Sales team: who reports to whom, targets, My team tab (29 Dec 2026) -- SalesTeam.gs.
+  if (typeof salesTeamApiMap_ === 'function') {
+    var extraSt = salesTeamApiMap_();
+    for (var kSt in extraSt) map[kSt] = extraSt[kSt];
+  }
   return map;
 }
 
@@ -3422,6 +3427,7 @@ function activityDetail_(fnName, a, result) {
       if (!d && typeof waiverActivityDetail_ === 'function') d = waiverActivityDetail_(fnName, a, result);
       if (!d && typeof flipkartOpsActivityDetail_ === 'function') d = flipkartOpsActivityDetail_(fnName, a, result);
       if (!d && typeof specsActivityDetail_ === 'function') d = specsActivityDetail_(fnName, a, result);
+      if (!d && typeof salesTeamActivityDetail_ === 'function') d = salesTeamActivityDetail_(fnName, a, result);
       return d;
   }
 }
