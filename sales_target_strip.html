@@ -1,0 +1,52 @@
+<!--
+  "Your target" -- the CRE's own part of the month's commitment, on top of the CRE
+  page (29 Dec 2026). Used by both layouts: index.html and cre_beta.html put
+  <div id="targetStrip"></div> where it should appear. Empty for anyone without a
+  target. Server side: getMyTarget in SalesCommit.js.
+-->
+<style>
+  .ts { max-width: 1180px; margin: 0 auto 16px; padding: 14px 16px; border-radius: 10px; background: var(--surface, #fff); border: 1px solid var(--border, #d5dbe0); color: var(--text, #222); }
+  .ts-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .ts-head b { font-size: 14px; } .ts-head span { font-size: 12px; color: var(--text-2, #595959); }
+  .ts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 18px; }
+  .ts-n { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ts-v { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2, #595959); font-variant-numeric: tabular-nums; margin: 2px 0 4px; }
+  .ts-v b { font-size: 14px; color: var(--text, #222); }
+  .ts-bar { height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-3, #e4e8ec); }
+  .ts-bar div { height: 100%; border-radius: 4px; background: var(--leaf, #4f9a3a); }
+</style>
+<script>
+(function () {
+  'use strict';
+  var box = document.getElementById('targetStrip');
+  if (!box) return;
+  var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], seq = 0, at = 0;
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function num(n) { return Math.round(n).toLocaleString('en-IN'); }
+  function inr(n) { return '\u20B9' + num(n); }
+  function item(name, done, goal, f) {
+    var pct = Math.round(done / goal * 100);
+    return '<div><div class="ts-n" title="' + esc(name) + '">' + esc(name) + '</div><div class="ts-v"><span><b>' + f(done) + '</b> of ' + f(goal) + '</span><span>' + (done >= goal ? 'Target met' : f(goal - done) + ' to go') + '</span></div>' +
+      '<div class="ts-bar"><div style="width:' + Math.min(100, pct) + '%"></div></div></div>';
+  }
+  function render(t) {
+    if (!t) { box.innerHTML = ''; return; }
+    var h = t.lines.map(function (l) { return l.qty ? item(l.product, l.doneQty, l.qty, num) : item(l.product, l.doneValue, l.value, inr); }).join('');
+    if (t.value) h += item('Order value', t.doneValue, t.value, inr);
+    if (t.collect) h += item('Money collected', t.doneCollect, t.collect, inr);
+    box.innerHTML = '<div class="ts"><div class="ts-head"><b>Your target for ' + MON[Number(t.month.slice(5)) - 1] + '</b><span>' + (t.isHead ? 'Your own part of the team commitment' : 'Set by ' + esc(t.headName)) + ' \u00B7 ' +
+      (t.daysLeft === 1 ? 'last day of the month' : t.daysLeft + ' days left, today included') + '</span></div><div class="ts-grid">' + h + '</div></div>';
+  }
+  function load() {
+    var s = ++seq;
+    at = Date.now();
+    authRun().withSuccessHandler(function (r) { if (s === seq) render(r && r.target); }).withFailureHandler(function () {}).getMyTarget();
+  }
+  window.ICF_TARGET_RELOAD = load;
+  document.addEventListener('icf-signed-in', function () { render(null); load(); });
+  var prevReload = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () { if (prevReload) prevReload(); if (Date.now() - at > 5 * 60000) load(); }; // the page reloads every minute; this reads the whole tracker
+  var prevClear = window.ICF_CLEAR;
+  window.ICF_CLEAR = function () { if (prevClear) prevClear(); seq++; at = 0; render(null); };
+})();
+</script>

@@ -198,6 +198,7 @@
   <script>window.ICF_PAGE = 'cre';</script>
   <?!= include('auth'); ?>
   <?!= include('docs_panel'); ?>
+  <div id="targetStrip"></div>
   <div class="stat-strip" id="statStrip">
     <div class="stat-card clickable" data-set="all" data-title="All my orders">
       <div class="stat-value" id="statTotal">&ndash;</div>
@@ -1732,5 +1733,6 @@
     });
   </script>
   <?!= include('cancel_cre'); ?>
+  <?!= include('sales_target_strip'); ?>
 </body>
 </html>

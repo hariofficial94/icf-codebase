@@ -143,7 +143,7 @@ function getCrePerformance_(form) {
   // This month's own target, if there is one -- always the current month, whatever period is picked.
   var month = { a: cdDayStartMs_(today.slice(0, 8) + '01', tz), b: cdDayStartMs_(today, tz) + 86400000 };
   var target = null;
-  try { if (typeof stPersonalTarget_ === 'function') target = stPersonalTarget_(who, today.slice(0, 7), staffMap); }
+  try { if (typeof scPersonal_ === 'function') target = scPersonal_(who, today.slice(0, 7), staffMap); }
   catch (e) { Logger.log('perf target failed: ' + e); }
   function inW(w, ms) { return !!ms && ms >= w.a && ms < w.b; }
 
@@ -254,12 +254,13 @@ function getCrePerformance_(form) {
   var C = stats(cur), P = stats(prev);
   if (target) {
     var T = stats(month);
-    target.month = today.slice(0, 7); target.doneValue = T.value; target.doneCollect = T.collected;
+    target.doneValue = T.value; target.doneCollect = T.collected;
   }
 
-  var productTargets = [];
-  try { if (typeof spPersonalProducts_ === 'function') productTargets = spPersonalProducts_(who, today.slice(0, 7), staffMap, data.rows, month.a, month.b); }
-  catch (e) { Logger.log('perf product targets failed: ' + e); }
+  if (target && target.lines.length) {
+    try { target.lines = spProgress_(target.lines, spSales_(data.rows, staffMap).filter(function (o) { return o.owner === who; }), month.a, month.b); }
+    catch (e) { Logger.log('perf product targets failed: ' + e); target.lines = []; }
+  }
 
   // ---- "right now" -- not tied to a period, so no comparison ----
   var snap = { outstanding: 0, outstandingOrders: 0, dispatchedUnpaid: 0, dispatchedUnpaidOrders: 0,
@@ -318,7 +319,7 @@ function getCrePerformance_(form) {
     cre: { code: whoStaff.code, name: whoStaff.name },
     canPick: me.role !== 'CRE' || team.length > 0,
     cres: creList.map(function (s) { return { code: s.code, name: s.name }; }),
-    target: target, productTargets: productTargets, targetMonth: today.slice(0, 7),
+    target: target,
     from: from, to: to, days: spanDays,
     compare: compare, prevFrom: fmtD(prev.a), prevTo: fmtD(prev.b - 86400000),
     asOf: Utilities.formatDate(new Date(), tz, 'dd-MMM, hh:mm a'),
