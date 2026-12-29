@@ -3238,6 +3238,9 @@ function apiMap_() {
     getDashboardData:       { fn: getDashboardData_,       roles: DIR },
     getAllLineItems:        { fn: getAllLineItems_,        roles: DIR }
   };
+  // Maintenance mode (29 Dec 2026) -- Maintenance.gs.
+  var extraMt = maintenanceApiMap_();
+  for (var kMt in extraMt) map[kMt] = extraMt[kMt];
   // Owner dashboard beta (Oct 2026) -- defined in Dashboard.gs.
   if (typeof dashboardBetaApiMap_ === 'function') {
     var extraD = dashboardBetaApiMap_();
@@ -3341,9 +3344,6 @@ function apiMap_() {
     var extraCd = creDashApiMap_();
     for (var kCd in extraCd) map[kCd] = extraCd[kCd];
   }
-  // Maintenance mode (29 Dec 2026) -- Maintenance.gs.
-  var extraMt = maintenanceApiMap_();
-  for (var kMt in extraMt) map[kMt] = extraMt[kMt];
   return map;
 }
 
