@@ -891,6 +891,13 @@
               <div><label class="lbl" for="advanceReceived">Advance Received (₹)<span class="rq">*</span></label>
                 <input class="inp mono" type="number" id="advanceReceived" min="0" step="0.01" required></div>
             </div>
+            <div id="noChargeBox" class="field" style="display:none;">
+              <div id="zeroNote" class="note bad" style="margin-bottom:8px;">Enter the full value of the order, even if the customer pays later. Put 0 only in the advance.</div>
+              <label class="check" for="noCharge"><input type="checkbox" id="noCharge"> <span>No charge – the customer won’t be billed for this order</span></label>
+              <div id="noChargeReasonBox" class="field" style="display:none; margin-left:24px;">
+                <label class="lbl" for="noChargeReason">Why is it free?<span class="rq">*</span></label>
+                <input class="inp" type="text" id="noChargeReason" maxlength="300" placeholder="e.g. Free replacement for a damaged unit"></div>
+            </div>
             <div id="balAfterBox" class="field" style="display:none;">
               <label class="check" for="balAfter"><input type="checkbox" id="balAfter">
                 <span>Balance to be paid after delivery <span class="faint">(needs admin approval)</span></span></label>
@@ -2295,6 +2302,23 @@
     advanceInput.addEventListener('input', updateBalAfter);
     $('paymentTermsType').addEventListener('change', updateBalAfter);
     $('balAfter').addEventListener('change', updateBalAfter);
+    // ₹0 orders (29 Dec 2026): only as "No charge", with a reason. The server checks this too.
+    function updateNoCharge() {
+      var zero = totalInput.value.trim() !== '' && Number(totalInput.value) === 0 && $('orderType').value === 'Standard';
+      $('noChargeBox').style.display = zero ? 'block' : 'none';
+      if (!zero) { $('noCharge').checked = false; $('noChargeReason').value = ''; }
+      $('noChargeReasonBox').style.display = $('noCharge').checked ? 'block' : 'none';
+      $('zeroNote').style.display = $('noCharge').checked ? 'none' : 'block';
+    }
+    function noChargeProblem() {
+      if (totalInput.value.trim() === '' || Number(totalInput.value) !== 0) return '';
+      if (!$('orderType').value === 'Standard') return 'Enter the order value – this type of order can’t be ₹0.';
+      if (!$('noCharge').checked) return 'The order value can’t be ₹0. Enter the full value, or tick “No charge” if the customer won’t be billed.';
+      if ($('noChargeReason').value.trim().length < 5) return 'Say why this order is free of charge.';
+      return Number(advanceInput.value) > 0 ? 'A no-charge order can’t have an advance. Enter the order value, or set the advance to 0.' : '';
+    }
+    totalInput.addEventListener('input', updateNoCharge);
+    $('noCharge').addEventListener('change', updateNoCharge);
     // The customer's PO is required for PO customers.
     function updateCustomerPoLabel() {
       var po = $('paymentTermsType').value === 'PO Customer';
@@ -2349,7 +2373,7 @@
       $('daccHint').textContent = 'The customer pays at least ' + daccMinPct + '% now and the balance at the transporter’s warehouse after inspecting. You mark when it reaches the warehouse, and release the DACC (email the transporter) once Accounts records the balance.';
       if (fk || dacc) { $('balAfter').checked = false; }
       if (fk) clearCredit();
-      updateBalAfter(); updateSummary();
+      updateBalAfter(); updateNoCharge(); updateSummary();
     }
     $('orderType').addEventListener('change', updateOrderType);
     $('daccTransporter').addEventListener('change', updateSummary);
@@ -2536,6 +2560,8 @@
       if (otypeNow === 'DACC' && !$('daccTransporter').value) { showErr(errorBox, 'Choose the transporter the DACC is booked with.'); return; }
       if ($('returnCreditId').value.trim() && !creditPicked) { showErr(errorBox, 'Press “Find credits” to check the return credit, or clear it.'); return; }
       if ($('paymentTermsType').value === 'PO Customer' && !$('customerPoFile').files[0]) { showErr(errorBox, 'Attach the customer’s PO – it’s required for a PO Customer order.'); return; }
+      var valueProblem = noChargeProblem();
+      if (valueProblem) { showErr(errorBox, valueProblem); updateNoCharge(); return; }
       var needSpec = $('specSec').style.display !== 'none';
       if (needSpec && !$('specDesc').value.trim()) { showErr(errorBox, 'Fill in the specification for the factory – it’s required for this product.'); $('specDesc').focus(); return; }
       if (needSpec && $('specDesc').value.length > 1500) { showErr(errorBox, 'Keep the specification under 1,500 characters – put the rest in the design files.'); return; }
@@ -2550,6 +2576,8 @@
         paymentTermsType: $('paymentTermsType').value,
         totalValue: totalInput.value,
         advanceReceived: advanceInput.value,
+        noCharge: $('noCharge').checked,
+        noChargeReason: $('noChargeReason').value.trim(),
         balanceAfterDelivery: $('balAfter').checked,
         balanceAfterReason: $('balAfterReason').value.trim(),
         requestedDeliveryDate: $('requestedDeliveryDate').value,
@@ -2604,7 +2632,7 @@
       stagedDocs = {}; specStaged = {}; specFiles = []; renderSpecFiles(); $('specCnt').textContent = '0 / 1500'; $('specCnt').className = 'spec-cnt';
       updateCustomerPoLabel();
       pincodeHint.textContent = 'Enter the 6-digit pincode and State/District fill in automatically.'; pincodeHint.style.color = '';
-      resetProductLines(); clearCredit(); updateOrderType(); updateBalAfter();
+      resetProductLines(); clearCredit(); updateOrderType(); updateBalAfter(); updateNoCharge();
       $('submitBtn').disabled = false; $('submitBtn').textContent = 'Generate Internal PO';
       hideEl($('errorBox')); hideEl(productError);
       updateSummary();
