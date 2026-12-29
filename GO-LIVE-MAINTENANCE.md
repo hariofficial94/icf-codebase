@@ -16,11 +16,12 @@
 ## Putting this version live (once, outside office hours)
 This deploy adds the button, so it can't be protected by it.
 1. Check that nobody is working. Ask staff to close their pages.
-2. `clasp push`, then `clasp deploy -i <deployment ID> -d "Maintenance mode"`.
-3. Open the Admin page. Start maintenance with *None – start now*.
-4. In another browser, open a staff page: it shows "Under maintenance".
-5. In the spreadsheet, check that ICF Admin > *End maintenance* is there and ends it. The staff page asks for a reload.
-6. Next morning, staff must reload once. Pages left open from before this version don't have the maintenance screen (the server still refuses them during maintenance).
+2. Pull the latest `main`, merge it into this branch and retest. `clasp push` replaces all uploaded code, so anything missing here (such as the sales head view) would disappear from the live system.
+3. `clasp push`, then `clasp deploy -i <deployment ID> -d "Maintenance mode"`.
+4. Open the Admin page. Start maintenance with *None – start now*.
+5. In another browser, open a staff page: it shows "Under maintenance".
+6. In the spreadsheet, check that ICF Admin > *End maintenance* is there and ends it. The staff page asks for a reload.
+7. Next morning, staff must reload once. Pages left open from before this version don't have the maintenance screen (the server still refuses them during maintenance).
 
 ## Every deploy after that
 1. Admin page > *Start maintenance*.
