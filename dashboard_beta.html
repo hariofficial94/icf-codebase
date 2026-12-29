@@ -1033,7 +1033,7 @@
     // =====================================================================
     // Top bar, menu, theme
     // =====================================================================
-    document.addEventListener('icf-signed-in', function (e) { applyStaff(e.detail || {}); });
+    document.addEventListener('icf-signed-in', function (e) { applyStaff(e.detail || {}); if (directorWaiting) loadDirector(); });
     function applyStaff(s) {
       $('tbName').textContent = s.name || '';
       $('tbRole').textContent = s.role || '';
@@ -1812,7 +1812,9 @@
     // Directors: waiting for a director (standby past limits, payment approvals)
     // =====================================================================
     function isDirector() { return !!(window.ICF_STAFF && window.ICF_STAFF.role === 'Director'); }
+    var directorWaiting = false; // asked for before anyone had signed in: loads as soon as we know it's a director
     function loadDirector() {
+      directorWaiting = !window.ICF_STAFF;
       if (!isDirector()) { $('dirPanel').classList.remove('show'); return; }
       authRun().withSuccessHandler(renderDirector).withFailureHandler(function () { $('dirPanel').classList.remove('show'); }).getDirectorPanel();
     }

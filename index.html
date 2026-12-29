@@ -325,6 +325,18 @@
 
           <div class="pct-preview" id="pctPreview"></div>
 
+          <div id="noChargeBox" style="display:none;">
+            <div id="zeroNote" class="field-hint" style="color:#B00020;">Enter the full value of the order, even if the customer pays later. Put 0 only in the advance.</div>
+            <label class="consent-row" for="noCharge">
+              <input type="checkbox" id="noCharge">
+              <span>No charge – the customer won’t be billed for this order</span>
+            </label>
+            <div id="noChargeReasonBox" style="display:none;">
+              <label for="noChargeReason">Why is it free?</label>
+              <input type="text" id="noChargeReason" maxlength="300" placeholder="e.g. Free replacement for a damaged unit">
+            </div>
+          </div>
+
           <div id="balAfterBox" style="display:none;">
             <label class="consent-row" for="balAfter">
               <input type="checkbox" id="balAfter">
@@ -609,6 +621,23 @@
     totalInput.addEventListener('input', updateBalAfter);
     advanceInput.addEventListener('input', updateBalAfter);
     document.getElementById('paymentTermsType').addEventListener('change', updateBalAfter);
+    // ₹0 orders (29 Dec 2026): only as "No charge", with a reason. The server checks this too.
+    function updateNoCharge() {
+      var zero = totalInput.value.trim() !== '' && Number(totalInput.value) === 0 && true;
+      document.getElementById('noChargeBox').style.display = zero ? 'block' : 'none';
+      if (!zero) { document.getElementById('noCharge').checked = false; document.getElementById('noChargeReason').value = ''; }
+      document.getElementById('noChargeReasonBox').style.display = document.getElementById('noCharge').checked ? 'block' : 'none';
+      document.getElementById('zeroNote').style.display = document.getElementById('noCharge').checked ? 'none' : 'block';
+    }
+    function noChargeProblem() {
+      if (totalInput.value.trim() === '' || Number(totalInput.value) !== 0) return '';
+      if (!true) return 'Enter the order value – this type of order can’t be ₹0.';
+      if (!document.getElementById('noCharge').checked) return 'The order value can’t be ₹0. Enter the full value, or tick “No charge” if the customer won’t be billed.';
+      if (document.getElementById('noChargeReason').value.trim().length < 5) return 'Say why this order is free of charge.';
+      return Number(advanceInput.value) > 0 ? 'A no-charge order can’t have an advance. Enter the order value, or set the advance to 0.' : '';
+    }
+    totalInput.addEventListener('input', updateNoCharge);
+    document.getElementById('noCharge').addEventListener('change', updateNoCharge);
     // CRM PO / customer PO (Oct 2026): the customer's PO is required for PO customers.
     function updateCustomerPoLabel() {
       var po = document.getElementById('paymentTermsType').value === 'PO Customer';
@@ -952,6 +981,14 @@
         return;
       }
 
+      var valueProblem = noChargeProblem();
+      if (valueProblem) {
+        errorBox.textContent = valueProblem;
+        errorBox.classList.add('show');
+        updateNoCharge();
+        return;
+      }
+
       submitBtn.disabled = true;
       submitBtn.textContent = 'Uploading CRM PO...';
 
@@ -964,6 +1001,8 @@
         paymentTermsType: document.getElementById('paymentTermsType').value,
         totalValue: totalInput.value,
         advanceReceived: advanceInput.value,
+        noCharge: document.getElementById('noCharge').checked,
+        noChargeReason: document.getElementById('noChargeReason').value.trim(),
         balanceAfterDelivery: document.getElementById('balAfter').checked,
         balanceAfterReason: document.getElementById('balAfterReason').value.trim(),
         requestedDeliveryDate: document.getElementById('requestedDeliveryDate').value,
@@ -1008,6 +1047,7 @@
             (result.docsWarning ? ' ' + result.docsWarning : '');
           resultBox.classList.add('show');
           document.getElementById('poForm').reset();
+          updateNoCharge();
           stagedDocs = {};
           updateCustomerPoLabel();
           pctPreview.textContent = '';

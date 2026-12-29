@@ -117,6 +117,7 @@
     var STORE_KEY = 'icf_session_token';
     var token = null;
     var queue = [];
+    var pageLoaded = false; // this page has had its first sign-in
 
     // sessionStorage = one sign-in per browser tab, gone when the tab closes.
     // Deliberately not localStorage: on a shared office PC, the next person
@@ -137,6 +138,7 @@
     function hideMsg(el) { el.classList.remove('show'); }
 
     function showLogin(message) {
+      window.ICF_LOAD.stop();
       document.getElementById('authTitle').textContent = 'Sign in';
       loginView.style.display = 'block';
       changeView.style.display = 'none';
@@ -149,6 +151,10 @@
 
     function signedIn(staff) {
       window.ICF_STAFF = staff;
+      // Loading screen (loading.html) for a full load only: not when a session that
+      // ran out mid-use is signed in again and just the refused calls are re-sent.
+      if (!pageLoaded || !queue.length) window.ICF_LOAD.begin(staff);
+      pageLoaded = true;
       overlay.classList.add('hidden');
       document.getElementById('authBarName').textContent = staff.name;
       document.getElementById('authBarRole').textContent = staff.role;
@@ -276,8 +282,10 @@
 
     function send(call) {
       if (!token) { queue.push(call); return; }
+      var back = window.ICF_LOAD.track(call.name);
       google.script.run
         .withSuccessHandler(function (res) {
+          back(res === null || res === undefined);
           // The server never legitimately returns null (see callApi), so a
           // null here means the reply was lost in transit. Treat it as an
           // error so the page says "could not load" instead of showing an
@@ -289,6 +297,7 @@
           if (call.ok) call.ok(res);
         })
         .withFailureHandler(function (err) {
+          back(true);
           var msg = (err && err.message) || '';
           if (msg.indexOf('SESSION_EXPIRED') !== -1) {
             saveToken(null);
@@ -322,6 +331,7 @@
       var pin = pinInput.value.trim();
       if (!code || !pin) { showMsg(loginMsg, 'Enter your staff code and PIN.'); return; }
       loginBtn.disabled = true; loginBtn.textContent = 'Signing in...';
+      window.ICF_LOAD.start('Signed in', false);
       google.script.run
         .withSuccessHandler(function (res) {
           loginBtn.disabled = false; loginBtn.textContent = 'Sign in';
@@ -396,6 +406,7 @@
     // ---- On load: resume this tab's session if it's still good ----
     var saved = loadToken();
     if (saved) {
+      window.ICF_LOAD.start('Reopened', true);
       google.script.run
         .withSuccessHandler(function (staff) {
           if (staff) { token = saved; signedIn(staff); }

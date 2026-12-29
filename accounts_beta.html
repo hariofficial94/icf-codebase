@@ -1197,6 +1197,7 @@
         return h;
       }
       var logged = Number(o.advanceAmount) || 0, isPO = o.paymentTermsType === 'PO Customer';
+      if (!(Number(o.totalOrderValue) > 0)) h += '<div class="note bad">' + (o.noChargeReason ? 'No-charge order (₹0). The CRE’s reason: ' + esc(o.noChargeReason) : 'The order value is ₹0 and no reason was given. Check it with the CRE before verifying.') + '</div>';
       h += window.ICF_DOCS.panel(docs, { title: 'Purchase orders' }) +
         '<div class="field"><div class="lbl">Step 1 – Print the CRM PO <span class="rq">*</span></div>' +
           '<a class="btn sm" id="printCrm" href="' + esc(docs.crmUrl) + '" target="_blank">' + (docs.crmPrinted ? 'Print again' : 'Print CRM PO') + '</a>' +

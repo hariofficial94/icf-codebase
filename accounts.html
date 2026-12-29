@@ -962,7 +962,8 @@
         ? (corrected ? 'Advance on record: \u20b9' + logged.toLocaleString('en-IN') + ' (corrected by an admin).'
                      : 'The CRE logged \u20b9' + logged.toLocaleString('en-IN') + '. Change it only if the bank shows something different.')
         : (isPO ? 'No advance logged \u2013 PO customer. If the customer has paid anyway, enter the amount.'
-                : 'The CRE logged no advance. If the customer has paid since, enter the amount.')) + creditNote;
+                : 'The CRE logged no advance. If the customer has paid since, enter the amount.')) + creditNote +
+        (Number(order.totalOrderValue) > 0 ? '' : order.noChargeReason ? ' No-charge order (\u20b90). The CRE\u2019s reason: ' + order.noChargeReason : ' The order value is \u20b90 and no reason was given \u2013 check it with the CRE before verifying.');
       if (order.returnCredit > 0 && logged === 0) amountInput.value = '0';
       updateVerifyState();
     }
