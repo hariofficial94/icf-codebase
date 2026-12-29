@@ -32,7 +32,7 @@ This deploy adds the button, so it can't be protected by it.
 
 ## If something goes wrong
 - **The new version is faulty:** leave maintenance on, put the previous version back (`clasp deploy -i <deployment ID> -V <version>`), then end maintenance.
-- **Going back to a version from before this feature (112 or older)** lets everyone in, because that code doesn't know about maintenance.
+- **Going back to a version from before this feature (113 or older)** lets everyone in, because that code doesn't know about maintenance.
 
 ## What it doesn't stop
 - Someone typing directly in the spreadsheet, or using the other ICF Admin menu items.
