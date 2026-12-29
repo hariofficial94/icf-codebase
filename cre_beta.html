@@ -615,6 +615,9 @@
     <button class="rail-btn" data-view="perf" type="button" id="railPerf">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20h18"/><path d="M6 16v-5M11 16V7M16 16v-8M21 4l-5 4-5-3-5 4"/></svg>
       <span class="rail-tip">My performance</span></button>
+    <button class="rail-btn" data-view="team" type="button" id="railTeam" style="display:none;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.4c2.1.8 3.5 3 3.5 5.6"/></svg>
+      <span class="rail-tip">My team</span></button>
     <button class="rail-btn" data-view="newpo" type="button" id="railNewPo">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/></svg>
       <span class="draft-dot"></span><span class="rail-tip">New PO</span></button>
@@ -720,6 +723,9 @@
 
     <!-- =================== MY PERFORMANCE (1 Dec 2026) -- filled by cre_perf.html =================== -->
     <section class="view" id="view-perf"></section>
+
+    <!-- =================== MY TEAM (29 Dec 2026) -- sales head only, filled by sales_team.html =================== -->
+    <section class="view" id="view-team"></section>
 
     <!-- =================== PAYMENTS =================== -->
     <section class="view" id="view-payments">
@@ -2629,7 +2635,7 @@
     window.ICF_RELOAD = loadAll;
     // Shared with orders_cre.html (DACC, Flipkart, returns -- Oct 2026).
     window.ICF_CRE = { openOrder: openOrder, refreshAfterAction: refreshAfterAction, updateReqBadge: updateReqBadge, esc: esc, inr2: inr2,
-      busy: busy, unbusy: unbusy, showErr: showErr, hideEl: hideEl, errText: errText, isDispatched: isDispatched, $: $, each: each };
+      go: go, busy: busy, unbusy: unbusy, showErr: showErr, hideEl: hideEl, errText: errText, isDispatched: isDispatched, $: $, each: each };
     // ICF_CLEAR: on Sign out, wipe everything personal from the page.
     window.ICF_CLEAR = function () {
       closeDrawer();
@@ -2653,6 +2659,7 @@
   <?!= include('orders_cre'); ?>
   <?!= include('cre_alerts'); ?>
   <?!= include('cre_perf'); ?>
+  <?!= include('sales_team'); ?>
   <?!= include('induction_cre'); ?>
 </body>
 </html>

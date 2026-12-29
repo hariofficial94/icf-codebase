@@ -1,0 +1,87 @@
+<!--
+  "Sales team and targets" on the Admin page (29 Dec 2026). Pulled in by admin.html
+  near the end of <body>; adds one card after Reassign orders. The admin says who
+  reports to whom and sets the team's monthly target; the sales head splits it on
+  the My team tab. Server side: SalesTeam.js.
+-->
+<script>
+(function () {
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+  function el(id) { return document.getElementById(id); }
+  function each(list, fn) { Array.prototype.forEach.call(list, fn); }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function monthName(m) { return MON[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
+
+  var card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML =
+    '<h2>Sales team and targets</h2>' +
+    '<div class="subtitle">Choose who reports to a sales head. The head sees their figures and orders but can’t change the orders. Set the whole team’s target here; the head decides how much to keep and how much to give each person.</div>' +
+    '<div class="table-scroll" id="stTeam"><div class="empty">Loading...</div></div>' +
+    '<div class="msg" id="stTeamMsg"></div>' +
+    '<label for="stMonth">Target month</label><select id="stMonth" style="max-width:220px;"></select>' +
+    '<div id="stTargets"></div><div class="msg" id="stMsg"></div>';
+  var after = el('btnReassign').closest('.card');
+  after.parentNode.insertBefore(card, after.nextSibling);
+
+  var month = '', dirty = false, seq = 0;
+  function msg(id, text, ok) { el(id).textContent = text; el(id).className = 'msg show ' + (ok ? 'ok' : 'err'); }
+
+  function render(d) {
+    month = d.month; dirty = false;
+    el('stTeam').innerHTML = d.cres.length ? '<table><tr><th>CRE</th><th>Reports to</th></tr>' + d.cres.map(function (s) {
+      var opts = '<option value="">Nobody</option>' + d.cres.filter(function (h) { return h.code !== s.code && !h.reportsTo; }).map(function (h) {
+        return '<option value="' + esc(h.code) + '"' + (h.code === s.reportsTo ? ' selected' : '') + '>' + esc(h.name) + '</option>'; }).join('');
+      return '<tr><td>' + esc(s.name) + '<div class="sub">' + esc(s.code) + '</div></td><td>' +
+        (s.leads ? 'Leads a team' : '<select data-code="' + esc(s.code) + '" aria-label="' + esc(s.name) + ' reports to">' + opts + '</select>') + '</td></tr>';
+    }).join('') + '</table>' : '<div class="empty">No active CREs in the Staff tab.</div>';
+
+    el('stMonth').innerHTML = d.months.map(function (m) { return '<option value="' + m + '"' + (m === d.month ? ' selected' : '') + '>' + monthName(m) + '</option>'; }).join('');
+    el('stTargets').innerHTML = d.teams.length ? d.teams.map(function (t) {
+      var v = t.team ? Number(t.team.value).toLocaleString('en-IN') : '', c = t.team ? Number(t.team.collect).toLocaleString('en-IN') : '';
+      var split = t.team ? t.name + ' keeps ' + inr(t.own.value) + ' / ' + inr(t.own.collect) + '; ' + t.members.map(function (m) {
+        return m.name + (m.target ? ' ' + inr(m.target.value) + ' / ' + inr(m.target.collect) : ' not given a share yet'); }).join('; ') : 'No target set for this month.';
+      return '<div class="req" data-head="' + esc(t.code) + '"><div class="req-title">' + esc(t.name) + '’s team</div>' +
+        '<div class="row3"><div><label>Order value target (₹)</label><input type="text" inputmode="numeric" data-k="value" aria-label="Order value target" value="' + v + '"' + (d.editable ? '' : ' disabled') + '></div>' +
+        '<div><label>Collection target (₹)</label><input type="text" inputmode="numeric" data-k="collect" aria-label="Collection target" value="' + c + '"' + (d.editable ? '' : ' disabled') + '></div></div>' +
+        '<div class="req-meta" style="margin-top:8px;">' + (t.team ? 'Split (order value / collection): ' : '') + esc(split) + '</div>' +
+        (t.overValue || t.overCollect ? '<div class="req-meta" style="color:#B00020;font-weight:600;">More has been given out than this target. ' + esc(t.name) + ' needs to split it again.</div>' : '') +
+        (d.editable ? '<div class="actions"><button type="button" data-save>Save target</button></div>' : '<div class="req-meta">Past months can’t be changed.</div>') + '</div>';
+    }).join('') : '<div class="empty">Choose who reports to whom first, then set the target.</div>';
+  }
+
+  function load() {
+    var s = ++seq;
+    authRun()
+      .withSuccessHandler(function (d) { if (s === seq) render(d); })
+      .withFailureHandler(function (e) { if (s === seq) msg('stMsg', 'Could not load: ' + e.message); })
+      .getSalesTeamAdmin({ month: month });
+  }
+
+  el('stMonth').addEventListener('change', function () { month = this.value; el('stMsg').className = 'msg'; load(); });
+  el('stTeam').addEventListener('change', function (e) {
+    var sel = e.target; if (!sel.hasAttribute('data-code')) return;
+    each(el('stTeam').querySelectorAll('select'), function (x) { x.disabled = true; });
+    authRun()
+      .withSuccessHandler(function (r) { msg('stTeamMsg', r.headName ? r.staffName + ' now reports to ' + r.headName + '.' : r.staffName + ' is no longer in a team.', true); load(); })
+      .withFailureHandler(function (x) { msg('stTeamMsg', x.message); load(); })
+      .setReportsTo({ staffCode: sel.getAttribute('data-code'), reportsTo: sel.value });
+  });
+  el('stTargets').addEventListener('input', function () { dirty = true; });
+  el('stTargets').addEventListener('click', function (e) {
+    if (!e.target.hasAttribute('data-save')) return;
+    var btn = e.target, box = btn.closest('[data-head]');
+    var val = function (k) { return box.querySelector('[data-k="' + k + '"]').value; };
+    btn.disabled = true;
+    authRun()
+      .withSuccessHandler(function (r) { msg('stMsg', 'Target saved for ' + r.headName + '’s team, ' + monthName(r.month) + '.', true); load(); })
+      .withFailureHandler(function (x) { btn.disabled = false; msg('stMsg', x.message); })
+      .setTeamTarget({ headCode: box.getAttribute('data-head'), month: month, value: val('value'), collect: val('collect') });
+  });
+
+  var prev = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () { if (prev) prev(); if (!dirty) load(); }; // the minute reload never wipes a half-typed target
+  load();
+})();
+</script>

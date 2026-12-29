@@ -1,0 +1,211 @@
+<!--
+  My team -- the sales head's tab on the CRE page (29 Dec 2026, Hari).
+  Rail button "My team" / view-team in cre_beta.html, shown only to someone the
+  Admin has put people under. Pulled in after cre_perf (uses its .pf- styles and
+  window.ICF_PERF_SHOW). Server side: getSalesTeam / setTeamShares in SalesTeam.gs.
+  View only: the one thing that can be changed here is how the target is split.
+-->
+<style>
+  .tm-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .tm-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; }
+  .tm-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; }
+  .tm-nums .l { font-size: 11.5px; color: var(--text-3); }
+  .tm-nums .v { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tm-nums .o { font-size: 11.5px; color: var(--text-2); }
+  .tm-att { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; font-size: 12.5px; }
+  .tm-att .red { color: var(--red); font-weight: 600; }
+  .tm-att .ok { color: var(--text-3); }
+  .tm-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tm-track { background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+  .tm-split { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 170px) minmax(0, 170px); gap: 8px 10px; align-items: center; margin-top: 14px; max-width: 560px; font-size: 13px; }
+  .tm-split .h { font-size: 11.5px; color: var(--text-3); font-weight: 600; }
+  .tm-split .keep { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tm-split .keep.bad { color: var(--red); }
+  .tm-warn { margin-top: 10px; font-size: 12.5px; color: var(--red); font-weight: 600; }
+  .tm-order { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; width: 100%; text-align: left; padding: 9px 4px; background: none; border: none; border-top: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+  .tm-order:hover { background: var(--surface-2); }
+  .tm-order .s { font-size: 12px; color: var(--text-2); }
+  .tm-order .w { font-size: 12px; color: var(--red); font-weight: 600; grid-column: 1 / -1; }
+  .tm-order .r { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<script>
+(function () {
+  'use strict';
+  var C = window.ICF_CRE;
+  if (!C) return;
+  var $ = C.$, esc = C.esc, view = $('view-team'), rail = $('railTeam');
+  if (!view || !rail) return;
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  view.innerHTML =
+    '<div class="page-head"><div><h1 class="page-title">My team</h1>' +
+      '<div class="page-sub" id="tmSub">Sales, money and what needs attention, person by person.</div></div></div>' +
+    '<div class="pf-controls"><select class="inp tb-select" id="tmHead" style="display:none;" title="Sales head"></select>' +
+      '<select class="inp tb-select" id="tmMonth" title="Month"></select><span class="pf-period" id="tmAsOf"></span></div>' +
+    '<div class="err" id="tmErr"></div><div id="tmOut"><div class="loading">Loading your team…</div></div>';
+
+  var last = null, seq = 0, month = '', editing = false, openList = '';
+
+  function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+  function monthName(m) { return MON[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
+  function amount(s) { s = String(s || '').replace(/[,\s₹]/g, ''); return s === '' ? 0 : /^\d+(\.\d+)?$/.test(s) ? Math.round(Number(s)) : NaN; }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+  function bar(label, done, goal, colour) {
+    if (!goal) return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + inr(done) + ' · no target</span></div>';
+    var pct = Math.round(done / goal * 100);
+    return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + inr(done) + ' of ' + inr(goal) + ' · <b>' + pct + '%</b></span>' +
+      '<div class="track tm-track"><div class="fill" style="width:' + Math.min(100, pct) + '%;background:' + colour + ';"></div></div></div>';
+  }
+  function bars(m, t) {
+    return '<div class="pf-bars">' + bar('Order value', m.value, t && t.value, 'var(--leaf)') + bar('Collected', m.collected, t && t.collect, 'var(--blue)') + '</div>';
+  }
+
+  function targetCard(d) {
+    var sum = { value: 0, collected: 0 };
+    d.people.forEach(function (p) { sum.value += p.month.value; sum.collected += p.month.collected; });
+    var over = [];
+    if (d.overValue) over.push(inr(d.overValue) + ' of order value');
+    if (d.overCollect) over.push(inr(d.overCollect) + ' of collection');
+    var h = '<div class="pf-card pf-wide"><div class="pf-head"><div><h4>Whole team, ' + esc(monthName(d.month)) + '</h4>' +
+      '<div class="sub">' + (d.team ? 'Target set by the admin' : 'The admin hasn’t set a target for this month yet') + '</div></div>' +
+      (d.canSplit && !editing ? '<button class="btn sm" type="button" id="tmSplit" style="margin-left:auto;">Split the target</button>' : '') + '</div>' + bars(sum, d.team);
+    if (over.length) h += '<div class="tm-warn">You’ve given out ' + over.join(' and ') + ' more than the team target. Split it again.</div>';
+    if (editing && d.canSplit) {
+      h += '<div class="tm-split"><span></span><span class="h">Order value (₹)</span><span class="h">Collection (₹)</span>';
+      d.people.forEach(function (p) {
+        if (p.isHead) return;
+        var t = p.target || {};
+        h += '<b>' + esc(p.name) + '</b>' + ['value', 'collect'].map(function (k) {
+          return '<input class="inp" inputmode="numeric" data-share="' + esc(p.code) + '" data-k="' + k + '" aria-label="' + esc(p.name + (k === 'value' ? ' order value target' : ' collection target')) + '" value="' + (t[k] ? Number(t[k]).toLocaleString('en-IN') : '') + '">';
+        }).join('');
+      });
+      h += '<b>You keep</b><span class="keep" id="tmKeepV"></span><span class="keep" id="tmKeepC"></span></div>' +
+        '<div class="err" id="tmSplitErr"></div>' +
+        '<div class="tm-btns" style="margin-top:14px;"><button class="btn primary sm" type="button" id="tmSave">Save the split</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
+    }
+    return h + '</div>';
+  }
+
+  function personCard(d, p) {
+    function cell(l, x) { return '<div><div class="l">' + l + '</div><div class="v">' + inr(x.value) + '</div><div class="o">' + plural(x.orders, 'order') + '</div></div>'; }
+    var a = p.attention, att = [];
+    if (a.pay) att.push(plural(a.pay, 'order') + ' waiting for the customer’s payment');
+    if (a.delivery) att.push(plural(a.delivery, 'delivery').replace('deliverys', 'deliveries') + ' not updated for over 3 days');
+    if (a.docs) att.push(plural(a.docs, 'order') + ' stuck, PO not uploaded');
+    return '<div class="pf-card"><div class="tm-name">' + esc(p.name) + (p.isHead ? ' <span class="chip">' + (d.isMe ? 'You' : 'Sales head') + '</span>' : '') + '</div>' +
+      '<div class="tm-nums">' + cell('Today', p.today) + cell('This week', p.week) + cell(esc(monthName(d.month)), p.month) + '</div>' +
+      (d.team && !p.target ? '<div class="pf-note">No share of the target given yet.</div>' : '') + bars(p.month, p.target) +
+      '<div class="tm-att">' + (att.length ? att.map(function (x) { return '<span class="red">' + esc(x) + '</span>'; }).join('') : '<span class="ok">Nothing needs attention</span>') +
+        '<span>' + (p.outstanding ? inr(p.outstanding) + ' still to collect on ' + plural(p.outstandingOrders, 'order') : 'Nothing left to collect') + '</span></div>' +
+      '<div class="tm-btns"><button class="btn sm" type="button" data-orders="' + esc(p.code) + '"' + (editing ? ' disabled' : '') + '>' + (openList === p.code ? 'Hide' : 'Show') + ' open orders (' + p.orders.length + ')</button>' +
+        '<button class="btn sm" type="button" data-perf="' + esc(p.code) + '" data-name="' + esc(p.name) + '">Full performance</button></div></div>';
+  }
+
+  function ordersCard(d) {
+    var p = d.people.filter(function (x) { return x.code === openList; })[0];
+    if (!p) return '';
+    return '<div class="pf-card pf-wide" id="tmOrders" style="margin-top:14px;"><h4>' + esc(p.name) + '’s open orders</h4><div class="sub">Those needing attention first. Tap one to see it.</div><div style="margin-top:10px;">' +
+      (p.orders.length ? p.orders.map(function (o) {
+        return '<button class="tm-order" type="button" data-open="' + esc(o.trackerId) + '"><span><b>' + esc(o.institution) + '</b></span><span class="r">' + inr(o.total) + '</span>' +
+          '<span class="s">' + esc(o.trackerId) + ' · ' + esc(o.status === 'Gate-Verified' || o.status === 'Posted' ? 'Dispatched, ' + (o.deliveryStatus || 'Pending').toLowerCase() : o.status) + '</span>' +
+          '<span class="s r">' + (o.balance ? inr(o.balance) + ' due' : 'Paid') + '</span>' + (o.why ? '<span class="w">' + esc(o.why) + '</span>' : '') + '</button>';
+      }).join('') : '<div class="pf-empty">No open orders.</div>') + '</div></div>';
+  }
+
+  function render() {
+    var d = last;
+    $('tmMonth').innerHTML = d.months.map(function (m) { return '<option value="' + m + '">' + monthName(m) + '</option>'; }).join('');
+    $('tmMonth').value = d.month;
+    $('tmHead').style.display = d.heads.length > 1 ? '' : 'none';
+    $('tmHead').innerHTML = d.heads.map(function (h) { return '<option value="' + esc(h.code) + '">' + esc(h.name) + '</option>'; }).join('');
+    $('tmHead').value = d.head.code;
+    $('tmAsOf').textContent = 'updated ' + d.asOf;
+    $('tmOut').innerHTML = targetCard(d) + '<div class="tm-people">' + d.people.map(function (p) { return personCard(d, p); }).join('') + '</div>' + ordersCard(d) +
+      '<div class="pf-note">Order value counts orders by the day they were logged, without cancelled ones. Collected is money Accounts verified; Flipkart settlements aren’t included.</div>';
+    if (editing) keep();
+  }
+
+  // What stays with the head, as the shares are typed.
+  function keep() {
+    var left = { value: last.team.value, collect: last.team.collect }, ok = true;
+    C.each(view.querySelectorAll('[data-share]'), function (i) { left[i.getAttribute('data-k')] -= amount(i.value); });
+    [['value', 'tmKeepV'], ['collect', 'tmKeepC']].forEach(function (x) {
+      var el = $(x[1]), v = left[x[0]], bad = !(v >= 0);
+      if (!el) return;
+      el.textContent = isNaN(v) ? 'Numbers only' : v < 0 ? inr(-v) + ' too much' : inr(v);
+      el.classList.toggle('bad', bad); if (bad) ok = false;
+    });
+    if ($('tmSave')) $('tmSave').disabled = !ok;
+  }
+
+  function load() {
+    var s = ++seq;
+    if (last) $('tmOut').style.opacity = '0.55';
+    authRun()
+      .withSuccessHandler(function (d) { if (s !== seq) return; last = d; month = d.month; $('tmOut').style.opacity = ''; C.hideEl($('tmErr')); render(); })
+      .withFailureHandler(function (e) { if (s !== seq) return; $('tmOut').style.opacity = ''; if (!last) $('tmOut').innerHTML = ''; C.showErr($('tmErr'), C.errText(e)); })
+      .getSalesTeam({ month: month, headCode: $('tmHead').value || '' });
+  }
+
+  $('tmMonth').addEventListener('change', function () { month = this.value; editing = false; load(); });
+  $('tmHead').addEventListener('change', function () { editing = false; openList = ''; load(); });
+  view.addEventListener('input', function (e) { if (e.target.hasAttribute('data-share')) keep(); });
+  view.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    if (b.id === 'tmSplit') { editing = true; render(); var f = view.querySelector('[data-share]'); if (f) f.focus(); }
+    else if (b.id === 'tmCancel') { editing = false; render(); }
+    else if (b.id === 'tmSave') save(b);
+    else if (b.hasAttribute('data-open')) C.openOrder(b.getAttribute('data-open'));
+    else if (b.hasAttribute('data-perf')) { C.go('perf'); window.ICF_PERF_SHOW(b.getAttribute('data-perf'), b.getAttribute('data-name')); }
+    else if (b.hasAttribute('data-orders')) {
+      var c = b.getAttribute('data-orders'); openList = openList === c ? '' : c; render();
+      if (openList) $('tmOrders').scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  function save(btn) {
+    var by = {};
+    C.each(view.querySelectorAll('[data-share]'), function (i) {
+      var c = i.getAttribute('data-share'); by[c] = by[c] || { staffCode: c }; by[c][i.getAttribute('data-k')] = i.value;
+    });
+    C.busy(btn, 'Saving…');
+    var s = seq; // a sign-out or sign-in while saving makes the reply someone else's
+    authRun()
+      .withSuccessHandler(function () { if (s !== seq) return; editing = false; load(); })
+      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmSplitErr'), C.errText(e)); })
+      .setTeamShares({ month: last.month, shares: Object.keys(by).map(function (c) { return by[c]; }) });
+  }
+
+  // The rail button appears only for someone who leads a team.
+  var infoSeq = 0;
+  function loadInfo() {
+    var s = ++infoSeq;
+    authRun()
+      .withSuccessHandler(function (r) {
+        if (s !== infoSeq) return;
+        var leads = !!(r && r.leads);
+        rail.style.display = leads ? '' : 'none';
+        if (!leads && view.classList.contains('show')) C.go('orders');
+      })
+      .withFailureHandler(function () {})
+      .getMyTeamInfo();
+  }
+  function reset() {
+    seq++; infoSeq++; last = null; month = ''; editing = false; openList = '';
+    rail.style.display = 'none'; $('tmHead').innerHTML = ''; $('tmAsOf').textContent = ''; C.hideEl($('tmErr'));
+    $('tmOut').style.opacity = ''; $('tmOut').innerHTML = '<div class="loading">Loading your team…</div>';
+  }
+  document.addEventListener('icf-signed-in', function () { reset(); if (view.classList.contains('show')) C.go('orders'); loadInfo(); });
+  rail.addEventListener('click', function () { if (!editing) load(); });
+  var prevReload = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () {
+    if (prevReload) prevReload();
+    loadInfo();
+    if (last && !editing && view.classList.contains('show')) load(); // never redraw over a half-typed split
+  };
+  var prevClear = window.ICF_CLEAR;
+  window.ICF_CLEAR = function () { if (prevClear) prevClear(); reset(); };
+})();
+</script>
