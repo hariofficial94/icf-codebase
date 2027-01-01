@@ -42,6 +42,10 @@
   .tm-commit .inp { width: 100%; } .tm-commit td.n { width: 120px; } .tm-commit td.m { width: 130px; }
   .tm-commit .t { width: 110px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tm-commit .sec td { padding-top: 14px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .tm-fold { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 260px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .tm-fold .ar { flex: none; font-size: 11px; line-height: 20px; color: var(--text-3); transition: transform .15s; } .tm-fold[aria-expanded="true"] .ar { transform: rotate(90deg); }
+  .tm-fold .h { display: block; font-size: 14px; font-weight: 600; } .tm-fold .sub { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; }
+  .tm-min { font-size: 11px; color: var(--text-3); margin-top: 2px; }
   .tm-ok { margin-top: 10px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
 </style>
 <script>
@@ -62,7 +66,7 @@
     '<div class="err" id="tmErr"></div><div id="tmOut"><div class="loading">Loading your team…</div></div>';
 
   var loadedAt = 0, AUTO_MS = 30 * 60000; // the page fetches again by itself every 30 minutes
-  var last = null, seq = 0, month = '', openList = '', panel = '', draft = null, note = '', span = 'month';
+  var last = null, seq = 0, month = '', openList = '', panel = '', draft = null, open = false, sure = false, note = '', span = 'month';
 
   function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
   function monthName(m) { return MON[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
@@ -92,16 +96,25 @@
   function targetCard(d) {
     var sum = { value: 0, collected: 0 };
     d.people.forEach(function (p) { sum.value += p.month.value; sum.collected += p.month.collected; });
-    var c = d.commit, h = '<div class="pf-card pf-wide"><div class="pf-head"><div><h4>Team commitment, ' + esc(monthName(d.month)) + '</h4>' +
-      '<div class="sub">' + (c ? 'Committed ' + esc(c.at) + (c.version > 1 ? ', revision ' + (c.version - 1) : '') : d.canCommit ? 'Nothing committed for this month yet' : 'Nothing was committed for this month') + '</div></div>' +
+    var c = d.commit, shown = open || !!draft;
+    var h = '<div class="pf-card pf-wide"><div class="pf-head"><button class="tm-fold" type="button" id="tmFold" aria-expanded="' + shown + '"' + (draft ? ' disabled' : '') + '><span class="ar" aria-hidden="true">▶</span><span><span class="h">Team commitment, ' + esc(monthName(d.month)) + '</span>' +
+      '<span class="sub">' + (c ? 'Committed ' + esc(c.at) + (c.version > 1 ? ', revision ' + (c.version - 1) : '') + esc(summary(d)) : d.canCommit ? 'Nothing committed for this month yet' : 'Nothing was committed for this month') + '</span></span></button>' +
       (d.canCommit && !draft ? '<div class="tm-btns" style="margin-left:auto;">' + (c ? '<button class="btn ghost sm" type="button" id="tmMail">Email the PDF again</button>' : '') +
-        '<button class="btn sm' + (c ? '' : ' primary') + '" type="button" id="tmEdit">' + (c ? 'Revise' : 'Set the targets') + '</button></div>' : '') + '</div>';
+        '<button class="btn sm' + (c ? '' : ' primary') + '" type="button" id="tmEdit">' + (c ? 'Add or increase' : 'Set the targets') + '</button></div>' : '') + '</div>';
     if (note) h += '<div class="tm-ok" role="status">' + esc(note) + '</div>';
     h += '<div class="err" id="tmMailErr"></div>';
     if (draft) return h + commitForm(d) + '</div>';
+    if (d.gone.length) h += '<div class="tm-warn">' + esc(d.gone.join(' and ')) + ' had a share but isn’t in your team any more. Add that share to someone else’s numbers.</div>';
+    if (!shown) return h + '</div>';
     h += bars(sum, d.team) + (c && c.lines.length ? '<div class="tm-h5">Products, whole team</div><div class="pf-bars" style="margin-top:6px;">' + productBars(teamLines(d)) + '</div>' : '');
-    if (d.gone.length) h += '<div class="tm-warn">' + esc(d.gone.join(' and ')) + ' had a share but isn’t in your team any more. Revise the commitment to give it to someone else.</div>';
     return h + '</div>';
+  }
+  /** The closed pane still says how the month is going. */
+  function summary(d) {
+    var q = 0, done = 0, n = {};
+    d.people.forEach(function (p) { p.products.forEach(function (t) { n[t.product] = true; q += t.qty; if (t.qty) done += t.doneQty; }); });
+    n = Object.keys(n).length;
+    return (n ? ' · ' + plural(n, 'product') : '') + (q ? ' · ' + pieces(done) + ' of ' + pieces(q) + ' pieces sold' : '');
   }
   /** Everyone's lines added up, product by product. */
   function teamLines(d) {
@@ -123,36 +136,45 @@
     if (c) {
       c.lines.forEach(function (l) {
         var m = l.qty ? 'qty' : 'value', k = l.product + '|' + m;
-        if (!by[k]) x.rows.push(by[k] = { product: l.product, m: m, by: {} });
-        by[k].by[l.code] = txt(l[m]);
+        if (!by[k]) x.rows.push(by[k] = { product: l.product, m: m, by: {}, min: {} });
+        by[k].by[l.code] = by[k].min[l.code] = txt(l[m]);
       });
       Object.keys(c.overall).forEach(function (code) { x.over.value[code] = txt(c.overall[code].value); x.over.collect[code] = txt(c.overall[code].collect); });
     }
     if (!x.rows.length) x.rows.push(newRow());
+    x.min = { value: Object.assign({}, x.over.value), collect: Object.assign({}, x.over.collect) };
     return x;
   }
+  /** Catalogue products that aren't in the form yet. */
+  function missing() {
+    function key(n) { return String(n).trim().toLowerCase().replace(/\s+/g, ' '); }
+    var have = {};
+    draft.rows.forEach(function (r) { have[key(r.product)] = true; });
+    return last.catalog.filter(function (n) { var k = key(n); if (!k || have[k]) return false; have[k] = true; return true; });
+  }
   function newRow() { return { product: '', m: 'qty', by: {} }; }
+  function commitLabel(d) { return d.directors.length ? 'Commit and email the PDF' : 'Commit'; }
   function commitForm(d) {
     var names = d.catalog.slice();
     draft.rows.forEach(function (r) { if (r.product && names.indexOf(r.product) === -1) names.push(r.product); });
-    function cells(attr, vals, label) {
-      return d.people.map(function (p) { return '<td class="n"><input class="inp" inputmode="numeric" ' + attr + ' data-c="' + esc(p.code) + '" aria-label="' + esc(label + ', ' + p.name) + '" value="' + esc(vals[p.code] || '') + '"></td>'; }).join('');
+    function cells(attr, vals, label, min) { // min: already committed, can only go up
+      return d.people.map(function (p) { return '<td class="n"><input class="inp" inputmode="numeric" ' + attr + ' data-c="' + esc(p.code) + '" aria-label="' + esc(label + ', ' + p.name) + '" value="' + esc(vals[p.code] || '') + '">' + (min && min[p.code] ? '<div class="tm-min">at least ' + esc(min[p.code]) + '</div>' : '') + '</td>'; }).join('');
     }
     var who = d.directors.length ? d.directors.join(' and ') : '';
     return '<div class="tm-scroll"><table class="tm-commit"><thead><tr><th>Product</th><th>Target in</th>' + d.people.map(function (p) { return '<th>' + esc(p.name) + (p.isHead ? ' (you)' : '') + '</th>'; }).join('') + '<th>Team</th><th></th></tr></thead><tbody>' +
       draft.rows.map(function (r, i) {
-        return '<tr data-row="' + i + '"><td><select class="inp" data-f="product" aria-label="Product"><option value="">Choose a product</option>' +
+        return '<tr data-row="' + i + '"><td><select class="inp" data-f="product" aria-label="Product"' + (r.min ? ' disabled' : '') + '><option value="">Choose a product</option>' +
           names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === r.product ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></td>' +
-          '<td class="m"><select class="inp" data-f="m" aria-label="Target in"><option value="qty">Number</option><option value="value"' + (r.m === 'value' ? ' selected' : '') + '>Value (₹)</option></select></td>' +
-          cells('data-f="n"', r.by, r.product || 'Product') + '<td class="t" data-t="' + i + '"></td><td><button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Remove this product">✕</button></td></tr>';
+          '<td class="m"><select class="inp" data-f="m" aria-label="Target in"' + (r.min ? ' disabled' : '') + '><option value="qty">Number</option><option value="value"' + (r.m === 'value' ? ' selected' : '') + '>Value (₹)</option></select></td>' +
+          cells('data-f="n"', r.by, r.product || 'Product', r.min) + '<td class="t" data-t="' + i + '"></td><td>' + (r.min ? '' : '<button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Remove this product">✕</button>') + '</td></tr>';
       }).join('') +
-      '<tr><td colspan="' + (d.people.length + 4) + '"><button class="btn sm" type="button" id="tmAdd">Add a product</button>' + (!d.commit && d.lastCommit ? ' <button class="btn sm" type="button" id="tmLast">Start from last month’s</button>' : '') + '</td></tr>' +
+      '<tr><td colspan="' + (d.people.length + 4) + '"><button class="btn sm" type="button" id="tmAdd">Add a product</button>' + (missing().length ? ' <button class="btn sm" type="button" id="tmAll">Add all products</button>' : '') + (!d.commit && d.lastCommit ? ' <button class="btn sm" type="button" id="tmLast">Start from last month’s</button>' : '') + '</td></tr>' +
       '<tr class="sec"><td colspan="' + (d.people.length + 4) + '">Overall, if you also agree an amount</td></tr>' +
-      '<tr><td colspan="2">Order value (₹)</td>' + cells('data-o="value"', draft.over.value, 'Order value') + '<td class="t" data-t="value"></td><td></td></tr>' +
-      '<tr><td colspan="2">Money collected (₹)</td>' + cells('data-o="collect"', draft.over.collect, 'Money collected') + '<td class="t" data-t="collect"></td><td></td></tr>' +
+      '<tr><td colspan="2">Order value (₹)</td>' + cells('data-o="value"', draft.over.value, 'Order value', draft.min.value) + '<td class="t" data-t="value"></td><td></td></tr>' +
+      '<tr><td colspan="2">Money collected (₹)</td>' + cells('data-o="collect"', draft.over.collect, 'Money collected', draft.min.collect) + '<td class="t" data-t="collect"></td><td></td></tr>' +
       '</tbody></table></div><div class="err" id="tmErr2"></div>' +
-      '<div class="pf-note">' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
-      '<div class="tm-btns" style="margin-top:12px;"><button class="btn primary sm" type="button" id="tmCommit">' + (who ? 'Commit and email the PDF' : 'Commit') + '</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
+      '<div class="pf-note">Products without a number are left out. Once committed, a number can be increased but not reduced until the month is over. ' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
+      '<div class="tm-ok" id="tmSure" role="status"></div><div class="tm-btns" style="margin-top:12px;"><button class="btn primary sm" type="button" id="tmCommit">' + commitLabel(d) + '</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
   }
   function totals() {
     function sum(o) { return last.people.reduce(function (s, p) { return s + amount(o[p.code]); }, 0); }
@@ -220,6 +242,7 @@
 
   function render() {
     var d = last;
+    sure = false; // the form is drawn afresh, so the check before committing starts over
     $('tmMonth').innerHTML = d.months.map(function (m) { return '<option value="' + m + '">' + monthName(m) + '</option>'; }).join('');
     $('tmMonth').value = d.month;
     $('tmHead').style.display = d.heads.length > 1 ? '' : 'none';
@@ -245,13 +268,18 @@
   $('tmRefresh').addEventListener('click', function () { if (!draft) load('refresh'); }); // the spinner comes from refresh_spinner.html
   $('tmMonth').addEventListener('change', function () { month = this.value; note = ''; closeForm(); load(); });
   $('tmHead').addEventListener('change', function () { note = ''; closeForm(); load(); });
-  function closeForm() { openList = ''; panel = ''; draft = null; }
+  function closeForm() { openList = ''; panel = ''; draft = null; sure = false; }
+  function unsure() { // any change after the first click: ask again
+    if (!sure) return;
+    sure = false; $('tmSure').textContent = ''; $('tmCommit').textContent = commitLabel(last);
+  }
   function typed(el) {
     if (!draft) return;
     var f = el.getAttribute('data-f'), o = el.getAttribute('data-o'), c = el.getAttribute('data-c');
     if (o) draft.over[o][c] = el.value;
     else if (f) { var row = draft.rows[Number(el.closest('[data-row]').getAttribute('data-row'))]; if (f === 'n') row.by[c] = el.value; else row[f] = el.value; }
     else return;
+    unsure();
     totals();
   }
   view.addEventListener('input', function (e) { typed(e.target); });
@@ -259,11 +287,21 @@
   view.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
-    if (b.id === 'tmEdit') { closeForm(); note = ''; draft = toDraft(last.commit); render(); }
-    else if (b.id === 'tmCancel') { closeForm(); render(); }
+    if (b.id === 'tmEdit') { closeForm(); note = ''; draft = toDraft(last.commit); open = true; render(); }
+    else if (b.id === 'tmFold') { open = !open; render(); $('tmFold').focus(); }
+    else if (b.id === 'tmCancel') { closeForm(); open = false; render(); }
     else if (b.id === 'tmAdd') { draft.rows.push(newRow()); render(); }
-    else if (b.id === 'tmLast') { draft = toDraft(last.lastCommit); render(); }
-    else if (b.hasAttribute('data-del')) { draft.rows.splice(Number(b.getAttribute('data-del')), 1); render(); }
+    else if (b.id === 'tmAll') {
+      draft.rows = draft.rows.filter(function (r) { return r.product || Object.keys(r.by).some(function (c) { return String(r.by[c]).trim() !== ''; }); }) // the empty first row goes
+        .concat(missing().map(function (n) { var x = newRow(); x.product = n; return x; }));
+      render();
+    }
+    else if (b.id === 'tmLast') { draft = toDraft(last.lastCommit); draft.rows.forEach(function (r) { delete r.min; }); draft.min = { value: {}, collect: {} }; render(); }
+    else if (b.hasAttribute('data-del')) { 
+      var left = view.querySelector('.tm-scroll').scrollLeft; // on a phone the cross is off to the right: stay there for the next one
+      draft.rows.splice(Number(b.getAttribute('data-del')), 1); render();
+      view.querySelector('.tm-scroll').scrollLeft = left;
+    }
     else if (b.id === 'tmCommit') commit(b);
     else if (b.id === 'tmMail') mailAgain(b);
     else if (b.hasAttribute('data-open')) C.openOrder(b.getAttribute('data-open'));
@@ -279,26 +317,31 @@
   });
 
   function commit(btn) {
-    // A name without a number, or a number without a name, is a slip, not something to drop quietly.
+    // A product nobody has a number for is left out; a number without a product is a slip.
     var bad = '', lines = [], codes = last.people.map(function (p) { return p.code; });
     draft.rows.forEach(function (r) {
       var given = codes.filter(function (c) { return String(r.by[c] || '').trim() !== ''; });
       if (!r.product && given.length) bad = 'Choose the product for every row that has a number.';
-      else if (r.product && !given.some(function (c) { return amount(r.by[c]) !== 0; })) bad = 'Give ' + r.product + ' a number for at least one person, or remove it.';
       given.forEach(function (c) { var l = { staffCode: c, product: r.product }; l[r.m] = r.by[c]; lines.push(l); });
     });
     if (bad) { C.showErr($('tmErr2'), bad); return; }
+    if (!sure) { // committed numbers can't be taken back, so a slip is worth a second look
+      sure = true; C.hideEl($('tmErr2'));
+      $('tmSure').textContent = 'Please check the numbers. After this they can be increased, but not reduced, until the month is over.';
+      btn.textContent = 'Yes, ' + commitLabel(last).replace('Commit', 'commit');
+      return;
+    }
     C.busy(btn, 'Committing…');
     var s = seq; // a sign-out or sign-in while saving makes the reply someone else's
     authRun()
       .withSuccessHandler(function (r) {
         if (s !== seq) return;
-        closeForm();
+        closeForm(); open = false;
         note = 'Committed. ' + (r.emailedTo.length ? 'The PDF was emailed to ' + r.emailedTo.join(' and ') + '.' : r.mailError);
         load();
         if (window.ICF_TARGET_RELOAD) window.ICF_TARGET_RELOAD();
       })
-      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmErr2'), C.errText(e)); })
+      .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); unsure(); C.showErr($('tmErr2'), C.errText(e)); })
       .commitSalesTargets({ month: last.month, baseVersion: last.commit ? last.commit.version : 0, lines: lines,
         overall: codes.map(function (c) { return { staffCode: c, value: draft.over.value[c] || '', collect: draft.over.collect[c] || '' }; }) });
   }
