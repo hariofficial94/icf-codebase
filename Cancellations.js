@@ -578,7 +578,6 @@ function cancellationApiMap_() {
     getRefundsReport:        { fn: getRefundsReport_,        roles: ['CRE', 'Accounts', 'Director'] },
     getCancellationsAdmin:   { fn: getCancellationsAdmin_,   roles: [] },
     decideCancellation:      { fn: decideCancellation_,      roles: [], log: 'Decided order cancellation' },
-    getRefundsToProcess:     { fn: getRefundsToProcess_,     roles: ['Accounts'] },
     markRefundProcessed:     { fn: markRefundProcessed_,     roles: ['Accounts'], log: 'Processed refund' }
   };
 }

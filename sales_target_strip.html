@@ -1,6 +1,6 @@
 <!--
   "Your target" -- the CRE's own part of the month's commitment, on top of the CRE
-  page (29 Dec 2026). Used by both layouts: index.html and cre_beta.html put
+  page (29 Dec 2026). cre_beta.html puts
   <div id="targetStrip"></div> where it should appear. Empty for anyone without a
   target. Server side: getMyTarget in SalesCommit.js.
 -->
@@ -37,9 +37,9 @@
     if (t.collect) items.unshift(item('Money collected', t.doneCollect, t.collect, inr));
     if (t.value) items.unshift(item('Order value', t.doneValue, t.value, inr));
     // A long product list would push the orders off the screen: the rest is on the Targets page.
-    var page = box.getAttribute('data-page'), rail = document.getElementById('railTargets'), more = Math.max(0, items.length - 4), label = more ? 'See all ' + items.length + ' with graphs' : 'See the graphs';
-    var h = (rail || page ? items.slice(0, 4) : items).join('');
-    var link = rail ? '<button type="button" class="ts-more">' + label + ' →</button>' : page ? '<a class="ts-more" href="' + esc(page) + '" target="_top">' + label + ' →</a>' : '';
+    var rail = document.getElementById('railTargets'), more = Math.max(0, items.length - 4), label = more ? 'See all ' + items.length + ' with graphs' : 'See the graphs';
+    var h = (rail ? items.slice(0, 4) : items).join('');
+    var link = rail ? '<button type="button" class="ts-more">' + label + ' →</button>' : '';
     box.innerHTML = '<div class="ts"><div class="ts-head"><b>Your target for ' + MON[Number(t.month.slice(5)) - 1] + '</b><span>' + (t.isHead ? 'Your own part of the team commitment' : 'Set by ' + esc(t.headName)) + ' \u00B7 ' +
       (t.daysLeft === 1 ? 'last day of the month' : t.daysLeft + ' days left, today included') + '</span>' + link + '</div><div class="ts-grid">' + h + '</div></div>';
     if (rail) box.querySelector('.ts-more').onclick = function () { rail.click(); };

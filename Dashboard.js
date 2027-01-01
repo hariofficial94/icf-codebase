@@ -1,15 +1,13 @@
 /**
- * Owner dashboard -- new layout on trial (Oct 2026). Opened with ?page=dashboard-beta
- * (dashboard_beta.html). The classic dashboard (dashboard.html) is untouched.
+ * Owner dashboard (Oct 2026). Opened with ?page=dashboard (dashboard_beta.html).
  *
  * This file only adds:
- *   - DASH_TARGET_ROWS: department targets the beta measures against. They live in
+ *   - DASH_TARGET_ROWS: department targets the page measures against. They live in
  *     the Settings tab like every other setting and show on the Settings page under
  *     "Dashboard targets" (sbSettingsSchema_ in Standby.gs picks them up).
  *   - getDashboardBetaInfo_: the targets, the office hours (so the page can count
  *     office time the same way the alerts do) and the links the page needs.
- * The order data itself comes from getDashboardData_ (Code.gs), as for the
- * classic dashboard.
+ * The order data itself comes from getDashboardData_ (Code.gs).
  */
 
 // [label, default, explanation, min, max] -- the label is what the code looks up; don't rename it.
@@ -37,7 +35,7 @@ function dashTargets_() {
   return out;
 }
 
-/** Director / Admin: what the beta dashboard needs besides the orders. */
+/** Director / Admin: what the dashboard needs besides the orders. */
 function getDashboardBetaInfo_() {
   var cfg = getAlertSettings_();
   var url = appUrl_();
@@ -47,8 +45,7 @@ function getDashboardBetaInfo_() {
     office: { openMin: cfg.openMin, closeMin: cfg.closeMin, workingDays: cfg.workingDays, holidays: cfg.holidays },
     urls: {
       rental: url ? url + '?page=rental' : '',
-      settings: url ? url + '?page=settings' : '',
-      classic: url ? url + '?page=dashboard' : ''
+      settings: url ? url + '?page=settings' : ''
     },
     canEditSettings: me.role === 'Director' // the Settings page is Directors only
   };

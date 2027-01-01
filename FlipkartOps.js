@@ -140,7 +140,7 @@ function fkLane_(data, nowMs) {
   return out;
 }
 
-/** Ops beta queue: the classic queue without Flipkart, plus the Flipkart lane. */
+/** The Operations page's queue: getOpsQueue_ without Flipkart, plus the Flipkart lane. */
 function getOpsBetaQueue_() {
   var q = getOpsQueue_();
   var notFk = function (c) { return c.orderType !== ORDER_TYPE_FLIPKART; };

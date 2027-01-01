@@ -1,17 +1,14 @@
 /**
- * ACCOUNTS BETA PAGE (13 Nov 2026) -- ?page=accounts-beta (accounts_beta.html)
+ * ACCOUNTS PAGE (13 Nov 2026) -- ?page=accounts (accounts_beta.html)
  * ---------------------------------------------------------------------
- * Same look as the CRE beta. It opens on ONE "to do" queue: everything waiting
+ * Same look as the CRE page. It opens on ONE "to do" queue: everything waiting
  * on Accounts, most urgent first, each item opening in a side drawer with its
- * action. The classic Accounts page is untouched. Since 13 Nov 2026 the beta
- * also covers what used to be classic-only: payment with excess, standby
- * (list, request, resume early), withdrawing a request, and verified-payments
- * history -- so the classic page can eventually be retired.
+ * action.
  *
  * This file only adds getAccountsQueue_: the whole queue in one call (one tracker
  * read plus the small request tabs), so the page loads in a single round trip.
- * Every action the drawer takes calls the SAME server functions as the classic
- * page (submitVerification, recordBalancePayment, submitDispatch,
+ * Every action the drawer takes calls the shared server functions
+ * (submitVerification, recordBalancePayment, submitDispatch,
  * markRefundProcessed, markFlipkartSettled, requestPaymentException,
  * markCrmPoPrinted), so the rules can't drift apart.
  */
@@ -63,8 +60,7 @@ function getAccountsQueue_() {
     refunds: safe(getRefundsToProcess_) || [],
     flipkart: (typeof getFlipkartSettlements_ === 'function' ? safe(getFlipkartSettlements_) : null) || { items: [], total: 0 },
     approvals: safe(getPaymentApprovalsPanel_) || [],
-    summary: safe(getAccountsSummary_) || {},
-    classicUrl: (function () { var u = appUrl_(); return u ? u + '?page=accounts' : ''; })()
+    summary: safe(getAccountsSummary_) || {}
   };
 }
 

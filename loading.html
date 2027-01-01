@@ -63,25 +63,21 @@
 
 <script>
 (function () {
-  // main: the calls that must be back before the page opens. Several choices
-  //       because the classic and new layouts ask for different things; the
-  //       first one whose calls were all made counts.
+  // main: the calls that must be back before the page opens. If there
+  //       are several choices, the first one whose calls were all made counts.
   // steps: [label, calls, words shown while it runs]. A step nobody called isn't shown.
   // A page that isn't listed waits for all its first calls.
   var PAGES = {
-    cre: { main: [['getMyOrders'], ['getCREActionItems']], steps: [
+    cre: { main: [['getMyOrders']], steps: [
       ['Your orders', ['getMyOrders', 'getCreSummary'], ['Collecting your orders…']],
       ['Follow-ups and payments due', ['getCREActionItems', 'getPendingPayments', 'getCrePayAlerts'], ['Checking who to call today…']],
       ['Approvals and returns', ['getAccessApprovalsPanel', 'getCancellationPanel', 'getCrePaymentRequests', 'getCreStandbyPanel', 'getReturnsPanel'], ['Checking your requests…']],
       ['Your target', ['getMyTarget', 'getMyTeamInfo'], ['Checking your target…']],
       ['Product list', ['getProductCatalog', 'getOrderTypeOptions'], ['Getting the product list…']]] },
-    accounts: { main: [['getAccountsQueue'], ['getNewEnquiries', 'getPendingOrders', 'getAccountsSummary']], steps: [
-      ['Everything waiting on Accounts', ['getAccountsQueue'], ['Finding orders to verify…', 'Checking payments and refunds…', 'Checking gate passes…']],
-      ['Orders to verify', ['getNewEnquiries', 'getPendingOrders', 'getAccountsSummary'], ['Finding orders to verify…']],
-      ['Payments and refunds', ['getPendingPayments', 'getPaymentNudges', 'getRefundsToProcess', 'getFlipkartSettlements'], ['Checking payments and refunds…']],
-      ['Approvals and standby', ['getPaymentApprovalsPanel', 'getStandbyPanel'], ['Checking approvals…']]] },
-    ops: { main: [['getOpsBetaQueue'], ['getOpsQueue']], steps: [
-      ['Order queue', ['getOpsBetaQueue', 'getOpsQueue'], ['Lining up the order queue…']],
+    accounts: { main: [['getAccountsQueue']], steps: [
+      ['Everything waiting on Accounts', ['getAccountsQueue'], ['Finding orders to verify…', 'Checking payments and refunds…', 'Checking gate passes…']]] },
+    ops: { main: [['getOpsBetaQueue']], steps: [
+      ['Order queue', ['getOpsBetaQueue'], ['Lining up the order queue…']],
       ['Orders coming up', ['getOpsIncoming'], ['Checking what is coming up…']],
       ['Your requests', ['getMyOpsRequests'], ['Checking your requests…']]] },
     gate: { main: [['getGateQueue']], steps: [
@@ -90,9 +86,10 @@
       ['Returns coming in', ['getReturnsGate'], ['Checking returns…']]] },
     rental: { main: [['getRentalHome']], steps: [
       ['Rental orders, items and trips', ['getRentalHome'], ['Collecting rental orders…', 'Checking items and trips…']]] },
-    dashboard: { main: [['getDashboardData', 'getStandbyDashboard', 'getDashboardBetaInfo'], ['getDashboardData']], steps: [
+    dashboard: { main: [['getDashboardData', 'getStandbyDashboard', 'getDashboardBetaInfo']], steps: [
       ['Orders and money', ['getDashboardData'], ['Adding up orders and money…']],
       ['Standby', ['getStandbyDashboard'], ['Checking orders on standby…']],
+      ['Rentals', ['getRentalDashboard'], ['Checking rentals…']],
       ['Targets', ['getDashboardBetaInfo'], ['Getting the targets…']],
       ['Approvals waiting for you', ['getDirectorPanel'], ['Checking approvals…']]] },
     admin: { main: [['getAdminData']], steps: [

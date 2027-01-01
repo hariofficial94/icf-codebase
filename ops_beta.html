@@ -7,18 +7,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <!--
-    Operations page -- new layout, BETA (14 Nov 2026). Opened with ?page=ops-beta.
-    The classic Ops page (ops.html) is untouched. This is a copy of it with:
-      - the CRE / Accounts beta look (dark by default, light switch -- same setting),
+    Operations page. The new layout (14 Nov 2026) added:
+      - the CRE / Accounts look (dark by default, light switch -- same setting),
       - the FLIPKART LANE pinned on top (To pack -> Packed, waiting for the run ->
         Handed over today) and a red banner while anything is unpacked,
       - Flipkart orders kept out of every other list,
       - Flipkart orders: one tap "Packed · RTD" (no Acknowledge, no Internal PO),
         "Going with" the carrier, and "Mark handed over" for the whole run.
     Server side: FlipkartOps.js (getOpsBetaQueue_, fkMarkPacked_, fkSetCarrier_,
-    fkMarkHandedOver_, fkUndoPacked_) plus everything the classic page uses.
+    fkMarkHandedOver_, fkUndoPacked_) plus Ops.js.
     It refreshes every minute so a new Flipkart order shows up without a tap.
-    Original notes from the classic page follow.
 
     ICF Operations page (?page=ops) -- Oct 2026. Phone-first: Manoj uses it
     on the floor. Ops picks orders up here (the system stamps the time),
@@ -254,7 +252,7 @@
   <div class="wrap">
     <div class="top">
       <div>
-        <h1>Operations <span class="beta">BETA</span></h1>
+        <h1>Operations</h1>
         <div class="sub" id="topSub">Flipkart first. Then pick up orders, print the PO, request gate passes.</div>
       </div>
       <div class="top-btns">
@@ -476,7 +474,7 @@
       if (FK_OPEN === null) FK_OPEN = packIds.length > 0;
       else if (fresh.length) FK_OPEN = true;
       FK_SEEN = {}; packIds.forEach(function (id) { FK_SEEN[id] = true; });
-      document.title = fk.toPack.length ? '(' + fk.toPack.length + ') Flipkart to pack – ICF Operations' : 'ICF Operations (Beta)';
+      document.title = fk.toPack.length ? '(' + fk.toPack.length + ') Flipkart to pack – ICF Operations' : 'ICF Operations';
       var ids = fk.packed.map(function (c) { return c.trackerId; });
       if (FK_SEL) Object.keys(FK_SEL).forEach(function (k) { if (ids.indexOf(k) === -1) delete FK_SEL[k]; });
       var sel = function (id) { return !FK_SEL || FK_SEL[id] !== false; };
@@ -886,7 +884,7 @@
         '<div style="display:flex;margin-top:14px;"><button type="button" class="btn" id="pBtn">Save posting</button></div><div class="err" id="pErr"></div></div>';
     }
 
-    // Flipkart on the beta (14 Nov 2026): pack -> going with -> handed over (one order; the lane does the whole run).
+    // Flipkart (14 Nov 2026): pack -> going with -> handed over (one order; the lane does the whole run).
     function fkPanel(o) {
       if (!o.fkPackedAt) {
         return '<div class="panel fkp"><h2>Packed and labelled?</h2><div class="hint" style="margin-top:0;">Pack it, stick Flipkart’s address label on top, then tap. No Internal PO for Flipkart orders.</div>' +
