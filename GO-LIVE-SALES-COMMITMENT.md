@@ -25,3 +25,9 @@
 - Selling other products counts towards the overall order value, not towards a product's number.
 - The two tabs planned earlier, *Sales Targets* and *Sales Product Targets*, are no longer used.
 - To roll back, choose the previous version under Manage deployments. The new tab can stay.
+
+## Targets by category (1 Jan 2027)
+
+- Before the push, check whether the live sheet has a `Sales Commitments` tab. Rows of the older kind (`Product`) still work: each is read as a category of one product. But a number committed that way can't be reduced or regrouped until its month is over.
+- `Sales Categories` is created the first time the sales head saves the categories. No setup is needed.
+- After the deploy: the sales head opens My team, makes the categories, then sets the targets.

@@ -2,8 +2,8 @@
  * The sales head's monthly commitment (29 Dec 2026, Hari)
  * =======================================================
  * The sales head agrees the month's numbers with the director, then enters them
- * on the My team tab: how many of each product (or how much order value) the
- * team will sell, and who sells it. Overall order value and collection per
+ * on the My team tab: how many pieces (or how much order value) of each product
+ * category the team will sell, and who sells it. Overall order value and collection per
  * person can be added too. The admin sets no targets.
  *
  * Every "Commit" is saved as a new version, so nothing is overwritten: the
@@ -13,30 +13,39 @@
  *
  * A COMMITTED NUMBER CAN ONLY GO UP (1 Jan 2027): from the first commit until the
  * month is over, no person's number and no team total can be reduced or removed.
- * Adding products or raising numbers is fine. See scNoReduction_.
+ * Adding categories or raising numbers is fine. See scNoReduction_.
+ *
+ * CATEGORIES (1 Jan 2027, SalesCategories.js): a target is for a category the head
+ * made, such as Premium, and any mix of its products counts. Each commitment keeps
+ * its own copy of a category's products, so regrouping later never changes what
+ * counts towards a number already committed.
  *
  * Each CRE sees their own part on the CRE page (sales_target_strip.html) and in
  * My performance. Selling other products is fine and counts towards the
- * overall order value, not towards a product's number.
+ * overall order value, not towards a category's number.
  *
  * TAB (created on first commit): Sales Commitments
- *   Month | Version | Head Code | Staff Code | Kind (Product/Overall) | Product |
- *   Quantity | Order Value | Collection | Committed By | Committed At
+ *   Month | Version | Head Code | Staff Code | Kind (Category/Overall) | Category |
+ *   Quantity | Order Value | Collection | Committed By | Committed At | Products
+ *   Products = what is in the category, one per line. A row of the older kind
+ *   "Product" has none and is read as a category of that one product.
  *
  * Quantity = pieces, not orders: an order for 25 toilets counts as 25.
  */
 var SC_SHEET = 'Sales Commitments';
-var SC_HEADERS = ['Month', 'Version', 'Head Code', 'Staff Code', 'Kind', 'Product', 'Quantity', 'Order Value', 'Collection', 'Committed By', 'Committed At'];
+var SC_HEADERS = ['Month', 'Version', 'Head Code', 'Staff Code', 'Kind', 'Category', 'Quantity', 'Order Value', 'Collection', 'Committed By', 'Committed At', 'Products'];
 var SC_MAX_LINES = 400;
 
 function scRead_() {
   var tz = Session.getScriptTimeZone();
   return stRows_(SC_SHEET, SC_HEADERS.length).map(function (r) {
     return { month: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM') : String(r[0] || '').trim(), version: Number(r[1]) || 0,
-      head: stCode_(r[2]), code: stCode_(r[3]), kind: String(r[4] || ''), product: String(r[5] || '').trim(),
+      head: stCode_(r[2]), code: stCode_(r[3]), kind: String(r[4] || ''), name: String(r[5] || '').trim(), items: scItems_(r[11] || r[5]),
       qty: Number(r[6]) || 0, value: Number(r[7]) || 0, collect: Number(r[8]) || 0, by: String(r[9] || ''), atMs: cdMs_(r[10]) };
   });
 }
+
+function scItems_(v) { return String(v || '').split('\n').map(function (x) { return x.trim(); }).filter(String); }
 
 /** One version (the latest if none is named), or null: { month, version, by, atMs, lines, overall: { code: { value, collect } } }. */
 function scVersion_(rows, head, month, version) {
@@ -46,7 +55,7 @@ function scVersion_(rows, head, month, version) {
   if (!v || !mine.length) return null;
   var out = { month: month, version: v, by: mine[0].by, atMs: mine[0].atMs, lines: [], overall: {} };
   mine.forEach(function (r) {
-    if (r.kind === 'Product') out.lines.push({ code: r.code, product: r.product, qty: r.qty, value: r.value });
+    if (r.kind !== 'Overall') out.lines.push({ code: r.code, name: r.name, items: r.items, qty: r.qty, value: r.value });
     else out.overall[r.code] = { value: r.value, collect: r.collect };
   });
   return out;
@@ -104,7 +113,7 @@ function scDirectors_(staffMap) {
 
 /**
  * The head commits a month. form = { month, baseVersion,
- *   lines: [{ staffCode, product, qty, value }], overall: [{ staffCode, value, collect }] }
+ *   lines: [{ staffCode, category, qty, value }], overall: [{ staffCode, value, collect }] }
  * The whole commitment is sent each time; it becomes the next version.
  */
 function commitSalesTargets_(form) {
@@ -119,12 +128,12 @@ function commitSalesTargets_(form) {
     before = scVersion_(scRead_(), me.code, month);
     if ((before ? before.version : 0) !== (Number(form.baseVersion) || 0)) throw new Error('This month was changed in another window. Refresh the page and try again.');
     function who(c) { c = stCode_(c); if (codes.indexOf(c) === -1) throw new Error('Someone in the list isn’t in your team any more. Refresh and try again.'); return c; }
-    var names = {}, seen = {}, lines = [], overall = [];
-    getProductList_().forEach(function (p) { names[spKey_(p)] = String(p).trim(); });
-    if (before) before.lines.forEach(function (l) { names[spKey_(l.product)] = names[spKey_(l.product)] || l.product; }); // a retired product may stay
+    var cats = {}, seen = {}, lines = [], overall = [], inCat = {};
+    scCategories_(me.code).forEach(function (c) { cats[spKey_(c.name)] = c; });
+    if (before) before.lines.forEach(function (l) { cats[spKey_(l.name)] = { name: l.name, items: l.items }; }); // what's committed keeps its products
     (form.lines || []).forEach(function (l) {
-      var code = who(l.staffCode), key = spKey_(l.product), name = names[key];
-      if (!name) throw new Error('Choose a product from the list.');
+      var code = who(l.staffCode), key = spKey_(l.category), cat = cats[key], name = cat && cat.name;
+      if (!cat) throw new Error('One of the categories isn’t there any more. Refresh the page and try again.');
       var q = String(l.qty === null || l.qty === undefined ? '' : l.qty).replace(/[,\s]/g, '');
       if (q !== '' && (!/^\d+$/.test(q) || Number(q) > 100000)) throw new Error('Enter the number of ' + name + ' for ' + staffMap[code].name + ' as a whole number.');
       var v = stAmount_(l.value, 'order value of ' + name + ' for ' + staffMap[code].name);
@@ -132,7 +141,12 @@ function commitSalesTargets_(form) {
       var k = code + '|' + key + '|' + (Number(q) ? 'q' : 'v');
       if (seen[k]) throw new Error(name + ' is in the list twice.');
       seen[k] = true;
-      lines.push({ code: code, product: name, qty: Number(q), value: Number(q) ? 0 : v });
+      cat.items.forEach(function (p) { // one sale must not count twice
+        var pk = spKey_(p);
+        if (inCat[pk] && inCat[pk] !== name) throw new Error(p + ' is in both ' + inCat[pk] + ' and ' + name + '. A product can count towards one category only.');
+        inCat[pk] = name;
+      });
+      lines.push({ code: code, name: name, items: cat.items, qty: Number(q), value: Number(q) ? 0 : v });
     });
     (form.overall || []).forEach(function (o) {
       var code = who(o.staffCode);
@@ -140,16 +154,17 @@ function commitSalesTargets_(form) {
       if ((v || c) && !overall.some(function (x) { return x.code === code; })) overall.push({ code: code, value: v, collect: c });
     });
     if (!lines.length && !overall.length) throw new Error('Enter at least one number to commit.');
-    if (lines.length > SC_MAX_LINES) throw new Error('That is too many products. Remove some and try again.');
+    if (lines.length > SC_MAX_LINES) throw new Error('That is too many categories. Remove some and try again.');
     if (before && scSame_(before, lines, overall)) throw new Error('Nothing has changed since the last commitment.');
 
     if (before) scNoReduction_(before, lines, overall, codes, staffMap);
 
     var version = before ? before.version + 1 : 1, now = new Date(), by = stWho_();
-    var out = lines.map(function (l) { return [month, version, me.code, l.code, 'Product', l.product, l.qty || '', l.value || '', '', by, now]; })
-      .concat(overall.map(function (o) { return [month, version, me.code, o.code, 'Overall', '', '', o.value || '', o.collect || '', by, now]; }));
+    var out = lines.map(function (l) { return [month, version, me.code, l.code, 'Category', l.name, l.qty || '', l.value || '', '', by, now, l.items.join('\n')]; })
+      .concat(overall.map(function (o) { return [month, version, me.code, o.code, 'Overall', '', '', o.value || '', o.collect || '', by, now, '']; }));
     var sheet = stSheet_(SC_SHEET, SC_HEADERS), row = sheet.getLastRow() + 1;
     if (sheet.getMaxRows() < row + out.length - 1) sheet.insertRowsAfter(sheet.getMaxRows(), row + out.length - 1 - sheet.getMaxRows());
+    sheet.getRange(1, 1, 1, SC_HEADERS.length).setValues([SC_HEADERS]); // Products was added later
     sheet.getRange(row, 1, out.length, 1).setNumberFormat('@'); // or Sheets turns 2027-01 into a date
     sheet.getRange(row, 1, out.length, SC_HEADERS.length).setValues(out);
     SpreadsheetApp.flush();
@@ -172,7 +187,7 @@ function scNoReduction_(before, lines, overall, codes, staffMap) {
       if (!m[key]) m[key] = { label: label, money: money, by: {}, total: 0 };
       m[key].by[code] = (m[key].by[code] || 0) + n; m[key].total += n;
     }
-    ls.forEach(function (l) { add(spKey_(l.product) + (l.qty ? '|q' : '|v'), l.product, !l.qty, l.code, l.qty || l.value); });
+    ls.forEach(function (l) { add(spKey_(l.name) + (l.qty ? '|q' : '|v'), l.name, !l.qty, l.code, l.qty || l.value); });
     os.forEach(function (o) { add('|value', 'overall order value', true, o.code, o.value); add('|collect', 'money collected', true, o.code, o.collect); });
     return m;
   }
@@ -189,7 +204,7 @@ function scNoReduction_(before, lines, overall, codes, staffMap) {
 }
 function scSame_(before, lines, overall) {
   function flat(ls, os) {
-    return ls.map(function (l) { return [l.code, spKey_(l.product), l.qty, l.value].join('|'); })
+    return ls.map(function (l) { return [l.code, spKey_(l.name), l.qty, l.value].join('|'); })
       .concat(os.map(function (o) { return [o.code, o.value, o.collect].join('|'); })).sort().join('\n');
   }
   return flat(before.lines, Object.keys(before.overall).map(function (c) { return { code: c, value: before.overall[c].value, collect: before.overall[c].collect }; })) === flat(lines, overall);
@@ -246,19 +261,19 @@ function scHtml_(c, before, me, staffMap) {
   function group(lines) {
     var g = {}, order = [];
     lines.forEach(function (l) {
-      var k = spKey_(l.product) + (l.qty ? '|q' : '|v');
-      if (!g[k]) { g[k] = { product: l.product, isQty: !!l.qty, by: {}, total: 0 }; order.push(k); }
+      var k = spKey_(l.name) + (l.qty ? '|q' : '|v');
+      if (!g[k]) { g[k] = { name: l.name, items: l.items, isQty: !!l.qty, by: {}, total: 0 }; order.push(k); }
       g[k].by[l.code] = (g[k].by[l.code] || 0) + (l.qty || l.value); g[k].total += l.qty || l.value;
     });
     return { g: g, order: order };
   }
   var now = group(c.lines), was = group(before ? before.lines : []);
-  was.order.forEach(function (k) { if (!now.g[k]) { now.g[k] = { product: was.g[k].product, isQty: was.g[k].isQty, by: {}, total: 0 }; now.order.push(k); } });
+  was.order.forEach(function (k) { if (!now.g[k]) { now.g[k] = { name: was.g[k].name, items: was.g[k].items, isQty: was.g[k].isQty, by: {}, total: 0 }; now.order.push(k); } });
   var pieces = {}, all = 0;
   c.lines.forEach(function (l) { pieces[l.code] = (pieces[l.code] || 0) + l.qty; all += l.qty; });
   var rows = now.order.map(function (k) {
     var r = now.g[k], f = function (n) { return r.isQty ? (n ? String(n) : '–') : rs(n); };
-    return '<tr><td style="' + td + '">' + e(r.product) + '</td>' + codes.map(function (x) { return '<td style="' + num + '">' + f(r.by[x]) + '</td>'; }).join('') +
+    return '<tr><td style="' + td + '">' + e(r.name) + (r.items.length > 1 || spKey_(r.items[0]) !== spKey_(r.name) ? '<div style="font-size:10px;color:#444;">' + e(r.items.join(', ')) + '</div>' : '') + '</td>' + codes.map(function (x) { return '<td style="' + num + '">' + f(r.by[x]) + '</td>'; }).join('') +
       '<td style="' + num + 'font-weight:bold;">' + (r.total ? f(r.total) : 'Removed') + '</td>' + (before ? '<td style="' + num + '">' + (was.g[k] ? f(was.g[k].total) : '–') + '</td>' : '') + '</tr>';
   }).join('');
   if (all) rows += '<tr><td style="' + td + 'font-weight:bold;">Total pieces</td>' + codes.map(function (x) { return '<td style="' + num + 'font-weight:bold;">' + (pieces[x] || '–') + '</td>'; }).join('') +
@@ -275,7 +290,7 @@ function scHtml_(c, before, me, staffMap) {
     '<h2 style="margin:0;">INDIAN CENTRIFUGE ENGINEERING SOLUTIONS PVT LTD</h2>' +
     '<h3 style="margin:4px 0 10px;">SALES COMMITMENT &nbsp; ' + e(scMonthName_(c.month)) + (c.version > 1 ? ' &nbsp; (REVISION ' + (c.version - 1) + ')' : '') + '</h3>' +
     '<p style="margin:0 0 14px;">Committed by <b>' + e(me.name) + '</b> on ' + Utilities.formatDate(new Date(c.atMs), tz, 'dd-MMM-yyyy, hh:mm a') + '</p>' +
-    (rows ? '<b>Products</b>' + table('<th ' + th + '>Product</th>' + people + '<th ' + thn + '>Team total</th>' + extra, rows) : '') +
+    (rows ? '<b>Product categories</b><div style="margin-top:2px;">Any mix of the products listed under a category counts towards its number.</div>' + table('<th ' + th + '>Category</th>' + people + '<th ' + thn + '>Team total</th>' + extra, rows) : '') +
     (overall ? '<b>Overall</b>' + table('<th ' + th + '></th>' + people + '<th ' + thn + '>Team total</th>' + extra, overall) : '') +
     '<b>Notes</b><div style="border:1px solid #999;height:110px;margin:6px 0 40px;"></div>' +
     '<table style="width:100%;"><tr><td>Sales head: ' + e(me.name) + ' ____________________</td><td style="text-align:right;">Director: ____________________</td></tr></table>' +
@@ -287,6 +302,7 @@ function salesCommitApiMap_() {
     getMyTarget:           { fn: getMyTarget_,           roles: ['CRE'] },
     getTargetPage:         { fn: getTargetPage_,         roles: ['CRE'] }, // SalesTargets.js
     commitSalesTargets:    { fn: commitSalesTargets_,    roles: ['CRE'], log: 'Committed sales targets' },
+    saveSalesCategories:   { fn: saveSalesCategories_,   roles: ['CRE'], log: 'Saved sales categories' }, // SalesCategories.js
     emailSalesCommitment:  { fn: emailSalesCommitment_,  roles: ['CRE'], log: 'Emailed sales commitment' }
   };
 }

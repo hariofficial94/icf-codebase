@@ -39,7 +39,7 @@ function getTargetPage_(form) {
   codes.forEach(function (c) {
     var p = P[c], own = sales.filter(function (o) { return o.owner === c && o.ms >= mA && o.ms < mB; }), byQty = {}, byValue = {};
     p.lines = spProgress_(scLinesOf_(commit, c), own, mA, mB);
-    p.lines.forEach(function (l) { (l.qty ? byQty : byValue)[spKey_(l.product)] = true; });
+    p.lines.forEach(function (l) { l.sold.forEach(function (x) { (l.qty ? byQty : byValue)[spKey_(x.name)] = true; }); });
     own.forEach(function (o) {
       var d = dayOf(o.ms);
       p.daily.value[d] += o.total;
