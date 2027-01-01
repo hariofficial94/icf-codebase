@@ -82,7 +82,7 @@ function spProgress_(lines, sales, a, b) {
       if (o.ms >= a && o.ms < b) o.parts.forEach(function (p) { var x = by[p.key]; if (x) { q += p.qty; v += p.value; x.qty += p.qty; x.value += p.value; } });
     });
     sold.forEach(function (x) { x.value = Math.round(x.value); });
-    return { name: t.name, sold: sold, qty: t.qty, value: t.value, doneQty: q, doneValue: Math.round(v) };
+    return { name: t.name, sold: sold, min: t.min, qty: t.qty, value: t.value, doneQty: q, doneValue: Math.round(v) };
   });
 }
 

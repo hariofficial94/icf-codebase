@@ -73,6 +73,8 @@
   .pf-bar .m { color: var(--text-2); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
   .pf-bar .m .c { font-size: 11.5px; margin-left: 6px; }
   .pf-bar .track { grid-column: 1 / -1; height: 8px; }
+  .pf-bar .track { position: relative; } .pf-bar .track .mn { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); }
+  .pf-bar .mt { grid-column: 1 / -1; font-size: 11.5px; color: var(--text-2); }
   .pf-bar .fill { height: 8px; border-radius: 0 4px 4px 0; min-width: 2px; }
   .pf-states { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 18px; align-items: start; }
   .pf-pie { position: relative; width: 170px; margin-top: 14px; }
@@ -433,16 +435,17 @@
   function targetHtml(t) {
     if (!t) return '';
     var month = t.month;
-    function row(label, done, goal, c, f) {
+    function row(label, done, goal, c, f, min) {
       f = f || inr;
       if (!goal) return '';
       var pct = Math.round(done / goal * 100);
       return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + f(done) + ' of ' + f(goal) + ' · <b>' + pct + '%</b></span>' +
-        '<div class="track" style="background:var(--surface-2);border-radius:4px;"><div class="fill" style="width:' + Math.min(100, pct) + '%;background:' + c + ';"></div></div></div>';
+        '<div class="track" style="background:var(--surface-2);border-radius:4px;"><div class="fill" style="width:' + Math.min(100, pct) + '%;background:' + c + ';"></div>' + (min ? '<i class="mn" style="left:' + Math.min(99, min / goal * 100) + '%"></i>' : '') + '</div>' +
+        (min ? '<div class="mt">' + (done >= min ? '✓ Minimum of ' + f(min) + ' reached' : f(min - done) + ' more to the minimum of ' + f(min)) + '</div>' : '') + '</div>';
     }
     return '<div class="pf-card pf-wide"><h4>Target for ' + MON[Number(month.slice(5)) - 1] + ' ' + month.slice(0, 4) + '</h4><div class="sub">This calendar month so far, whatever period is picked above</div>' +
       '<div class="pf-bars">' + row('Order value logged', t.doneValue, t.value, col(S1)) + row('Money collected', t.doneCollect, t.collect, col(S2)) +
-      t.lines.map(function (p) { return p.qty ? row(esc(p.name), p.doneQty, p.qty, col(S1), num) : row(esc(p.name), p.doneValue, p.value, col(S1)); }).join('') + '</div></div>';
+      t.lines.map(function (p) { return p.qty ? row(esc(p.name), p.doneQty, p.qty, col(S1), num, p.min) : row(esc(p.name), p.doneValue, p.value, col(S1), inr, p.min); }).join('') + '</div></div>';
   }
 
   function render(d) {

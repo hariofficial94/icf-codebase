@@ -41,6 +41,7 @@
   .tm-commit td { padding: 4px 8px 4px 0; vertical-align: middle; }
   .tm-commit td:first-child .inp { min-width: 190px; }
   .tm-commit .inp { width: 100%; } .tm-commit td.n { width: 120px; } .tm-commit td.m { width: 130px; }
+  .tm-commit td.w { width: 170px; } .tm-commit.cat { min-width: 720px; }
   .tm-commit .t { width: 110px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tm-commit .sec td { padding-top: 14px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .tm-fold { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 260px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -91,12 +92,14 @@
     return pct === 0 ? 'same' : '<span class="' + (pct > 0 ? 'tm-up">▲ ' : 'tm-down">▼ ') + Math.abs(pct) + '%</span>';
   }
 
-  function bar(label, done, goal, colour, f) {
+  /** min = the least expected (a mark on the bar), short = what's still missing to it. */
+  function bar(label, done, goal, colour, f, min, short) {
     f = f || inr;
     if (!goal) return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + inr(done) + ' · no target</span></div>';
     var pct = Math.round(done / goal * 100);
     return '<div class="pf-bar"><span class="n">' + label + '</span><span class="m">' + f(done) + ' of ' + f(goal) + ' · <b>' + pct + '%</b></span>' +
-      '<div class="track tm-track"><div class="fill" style="width:' + Math.min(100, pct) + '%;background:' + colour + ';"></div></div></div>';
+      '<div class="track tm-track"><div class="fill" style="width:' + Math.min(100, pct) + '%;background:' + colour + ';"></div>' + (min ? '<i class="mn" style="left:' + Math.min(99, min / goal * 100) + '%"></i>' : '') + '</div>' +
+      (min ? '<div class="mt">' + (short ? f(short) + ' more to the minimum of ' + f(min) : '✓ Minimum of ' + f(min) + ' reached') + '</div>' : '') + '</div>';
   }
   function bars(m, t) {
     return '<div class="pf-bars">' + bar('Order value', m.value, t && t.value, 'var(--leaf)') + bar('Collected', m.collected, t && t.collect, 'var(--blue)') + '</div>';
@@ -126,14 +129,16 @@
     return (n ? ' · ' + cats(n) : '') + (q ? ' · ' + pieces(done) + ' of ' + pieces(q) + ' pieces sold' : '');
   }
   function cats(n) { return n + (n === 1 ? ' category' : ' categories'); }
+  function shortOf(t) { return Math.max(0, t.min - (t.qty ? t.doneQty : t.doneValue)); }
   /** Everyone's lines added up, category by category. */
   function teamLines(d) {
     var by = {}, out = [];
     d.people.forEach(function (p) {
       p.products.forEach(function (t) {
         var k = t.name + (t.qty ? '|q' : '|v');
-        if (!by[k]) out.push(by[k] = { name: t.name, qty: 0, value: 0, doneQty: 0, doneValue: 0 });
-        ['qty', 'value', 'doneQty', 'doneValue'].forEach(function (f) { by[k][f] += t[f]; });
+        if (!by[k]) out.push(by[k] = { name: t.name, qty: 0, value: 0, doneQty: 0, doneValue: 0, min: 0, short: 0 });
+        ['qty', 'value', 'doneQty', 'doneValue', 'min'].forEach(function (f) { by[k][f] += t[f]; });
+        by[k].short += shortOf(t); // person by person: one can't make up for another
       });
     });
     return out;
@@ -190,44 +195,38 @@
       .withSuccessHandler(function (r) {
         if (s !== seq) return;
         last.categories = r.categories; catDraft = null;
-        if (toTargets) { draft = toDraft(last.commit); open = true; } else note = 'The categories are saved.';
+        if (toTargets) { draft = toDraft(last.commit, last.lastCommit); open = true; } else note = 'The categories are saved.';
         toTargets = false; render();
       })
       .withFailureHandler(function (e) { if (s !== seq) return; C.unbusy(btn); C.showErr($('tmCatErr'), C.errText(e)); })
       .saveSalesCategories({ categories: catDraft.filter(function (c) { return c.name.trim() || c.products.length; }) }); // an empty box is no category
   }
 
-  // The form: a row per category, a column per person. draft = { rows: [{ name, items, m: 'qty'|'value', by: { code: text }, min }], over: { value: { code }, collect: { code } } }
-  function toDraft(c) {
-    var x = { rows: [], over: { value: {}, collect: {} }, held: [] }, by = {}, names = {}, taken = {};
+  // The form: a row per category and the person it goes to. draft = { rows: [{ name, items, m: 'qty'|'value', who, min, goal, was: { min, goal } once committed, left: name of someone who left }],
+  //   over: { value: { code }, collect: { code } }, min: the same, already committed }
+  function toDraft(c, earlier) {
+    var x = { rows: [], over: { value: {}, collect: {} }, held: [] }, names = {}, taken = {};
     if (c) {
       c.lines.forEach(function (l) {
-        var m = l.qty ? 'qty' : 'value', k = l.name + '|' + m;
-        if (!by[k]) x.rows.push(by[k] = { name: l.name, items: l.items, m: m, by: {}, min: {} });
-        by[k].by[l.code] = by[k].min[l.code] = txt(l[m]);
+        var here = last.people.some(function (p) { return p.code === l.code; }), v = { min: txt(l.min), goal: txt(l.qty || l.value) };
+        x.rows.push({ name: l.name, items: l.items, m: l.qty ? 'qty' : 'value', who: here ? l.code : '', min: v.min, goal: v.goal, was: here ? v : null, left: !here });
         names[key(l.name)] = true; l.items.forEach(function (p) { taken[key(p)] = true; });
       });
       Object.keys(c.overall).forEach(function (code) { x.over.value[code] = txt(c.overall[code].value); x.over.collect[code] = txt(c.overall[code].collect); });
     }
     last.categories.forEach(function (g) { // the ones not committed yet
       if (names[key(g.name)]) return;
-      if (g.items.some(function (p) { return taken[key(p)]; })) x.held.push(g.name); // a product may count once only
-      else x.rows.push({ name: g.name, items: g.items, m: 'qty', by: {} });
+      if (g.items.some(function (p) { return taken[key(p)]; })) { x.held.push(g.name); return; } // a product may count once only
+      // The same people and minimums as the month before; the target is this month's own promise.
+      var old = (!c && earlier ? earlier.lines : []).filter(function (l) { return key(l.name) === key(g.name) && last.people.some(function (p) { return p.code === l.code; }); });
+      if (!old.length) x.rows.push(blank(g));
+      old.forEach(function (l) { var n = blank(g); n.m = l.qty ? 'qty' : 'value'; n.who = l.code; n.min = txt(l.min); n.before = txt(l.qty || l.value); x.rows.push(n); });
     });
     x.min = { value: Object.assign({}, x.over.value), collect: Object.assign({}, x.over.collect) };
     return x;
   }
+  function blank(g) { return { name: g.name, items: g.items, m: 'qty', who: '', min: '', goal: '' }; }
   function txt(n) { return n ? Number(n).toLocaleString('en-IN') : ''; }
-  /** Last month's numbers, for the categories that still exist. */
-  function fromLast(c) {
-    var x = toDraft(null);
-    c.lines.forEach(function (l) {
-      var row = x.rows.filter(function (r) { return key(r.name) === key(l.name); })[0];
-      if (row) { row.m = l.qty ? 'qty' : 'value'; row.by[l.code] = txt(l.qty || l.value); }
-    });
-    Object.keys(c.overall).forEach(function (code) { x.over.value[code] = txt(c.overall[code].value); x.over.collect[code] = txt(c.overall[code].collect); });
-    return x;
-  }
   function commitLabel(d) { return d.directors.length ? 'Commit and email the PDF' : 'Commit'; }
   function commitForm(d) {
     var free = loose(draft.rows.map(function (r) { return r.items; }));
@@ -235,28 +234,42 @@
       return d.people.map(function (p) { return '<td class="n"><input class="inp" inputmode="numeric" ' + attr + ' data-c="' + esc(p.code) + '" aria-label="' + esc(label + ', ' + p.name) + '" value="' + esc(vals[p.code] || '') + '">' + (min && min[p.code] ? '<div class="tm-min">at least ' + esc(min[p.code]) + '</div>' : '') + '</td>'; }).join('');
     }
     var who = d.directors.length ? d.directors.join(' and ') : '';
-    return '<div class="tm-scroll"><table class="tm-commit"><thead><tr><th>Category</th><th>Target in</th>' + d.people.map(function (p) { return '<th>' + esc(p.name) + (p.isHead ? ' (you)' : '') + '</th>'; }).join('') + '<th>Team</th></tr></thead><tbody>' +
+    function one(r, f, label) {
+      return '<td class="n"><input class="inp" inputmode="numeric" data-f="' + f + '" aria-label="' + esc(label + ', ' + r.name) + '" value="' + esc(r[f]) + '">' +
+        (r.was && r.was[f] ? '<div class="tm-min">at least ' + esc(r.was[f]) + '</div>' : f === 'goal' && r.before ? '<div class="tm-min">last month ' + esc(r.before) + '</div>' : '') + '</td>';
+    }
+    return '<div class="tm-scroll"><table class="tm-commit cat"><thead><tr><th>Category</th><th>Goes to</th><th>Counted in</th><th>Minimum</th><th>Target</th><th></th></tr></thead><tbody>' +
       draft.rows.map(function (r, i) {
-        return '<tr data-row="' + i + '"><td><b>' + esc(r.name) + '</b><div class="tm-its">' + esc(r.items.join(', ')) + '</div></td>' +
-          '<td class="m"><select class="inp" data-f="m" aria-label="Target in"' + (r.min ? ' disabled' : '') + '><option value="qty">Number</option><option value="value"' + (r.m === 'value' ? ' selected' : '') + '>Value (₹)</option></select></td>' +
-          cells('data-f="n"', r.by, r.name, r.min) + '<td class="t" data-t="' + i + '"></td></tr>';
-      }).join('') +
-      (!d.commit && d.lastCommit ? '<tr><td colspan="' + (d.people.length + 3) + '"><button class="btn sm" type="button" id="tmLast">Start from last month’s numbers</button></td></tr>' : '') +
+        var again = i && draft.rows[i - 1].name === r.name;
+        return '<tr data-row="' + i + '"><td><b>' + esc(r.name) + '</b>' + (again ? '<div class="tm-its">Shared with the row above</div>' : '<div class="tm-its">' + esc(r.items.join(', ')) + '</div>') + '</td>' +
+          '<td class="w"><select class="inp" data-f="who" aria-label="Goes to, ' + esc(r.name) + '"' + (r.was ? ' disabled' : '') + '><option value="">Choose a person</option>' + d.people.map(function (p) { return '<option value="' + esc(p.code) + '"' + (p.code === r.who ? ' selected' : '') + '>' + esc(p.name) + (p.isHead ? ' (you)' : '') + '</option>'; }).join('') + '</select>' + (r.left ? '<div class="tm-min">Was with someone who left</div>' : '') + '</td>' +
+          '<td class="m"><select class="inp" data-f="m" aria-label="Counted in, ' + esc(r.name) + '"' + (r.was || r.left ? ' disabled' : '') + '><option value="qty">Number</option><option value="value"' + (r.m === 'value' ? ' selected' : '') + '>Value (₹)</option></select></td>' +
+          one(r, 'min', 'Minimum') + one(r, 'goal', 'Target') +
+          '<td>' + (r.extra ? '<button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Remove this row">✕</button>' : draft.rows.filter(function (y) { return y.name === r.name; }).length < d.people.length && !(draft.rows[i + 1] && draft.rows[i + 1].name === r.name) ? '<button class="btn ghost sm" type="button" data-share="' + i + '">Share</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div><div class="tm-ok" id="tmSum"></div>' +
+      '<div class="tm-scroll"><table class="tm-commit"><thead><tr><th colspan="2"></th>' + d.people.map(function (p) { return '<th>' + esc(p.name) + (p.isHead ? ' (you)' : '') + '</th>'; }).join('') + '<th>Team</th></tr></thead><tbody>' +
       '<tr class="sec"><td colspan="' + (d.people.length + 3) + '">Overall, if you also agree an amount</td></tr>' +
       '<tr><td colspan="2">Order value (₹)</td>' + cells('data-o="value"', draft.over.value, 'Order value', draft.min.value) + '<td class="t" data-t="value"></td></tr>' +
       '<tr><td colspan="2">Money collected (₹)</td>' + cells('data-o="collect"', draft.over.collect, 'Money collected', draft.min.collect) + '<td class="t" data-t="collect"></td></tr>' +
       '</tbody></table></div><div class="err" id="tmErr2"></div>' +
       (draft.held.length ? '<div class="pf-note">Not shown: ' + esc(draft.held.join(', ')) + '. Some of those products are in a category already committed for this month.</div>' : '') +
       (free.length ? '<div class="pf-note">In no category, so they don’t count towards these numbers: ' + esc(free.join(', ')) + '.</div>' : '') +
-      '<div class="pf-note">Categories without a number are left out. Once committed, a number can be increased but not reduced until the month is over. ' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
+      '<div class="pf-note">The minimum is the least expected in a month. The target is what the person commits to for this month. Categories without a target are left out. Once committed, both can be increased but not reduced until the month is over. ' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
       '<div class="tm-ok" id="tmSure" role="status"></div><div class="tm-btns" style="margin-top:12px;"><button class="btn primary sm" type="button" id="tmCommit">' + commitLabel(d) + '</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
   }
   function totals() {
     function sum(o) { return last.people.reduce(function (s, p) { return s + amount(o[p.code]); }, 0); }
     C.each(view.querySelectorAll('[data-t]'), function (el) {
-      var k = el.getAttribute('data-t'), row = draft.rows[k], n = sum(row ? row.by : draft.over[k]);
-      el.textContent = isNaN(n) ? 'Numbers only' : row && row.m === 'qty' ? pieces(n) : inr(n);
+      var n = sum(draft.over[el.getAttribute('data-t')]);
+      el.textContent = isNaN(n) ? 'Numbers only' : inr(n);
     });
+    // What each person ends up with, in pieces.
+    $('tmSum').textContent = last.people.map(function (p) {
+      var mine = draft.rows.filter(function (r) { return r.who === p.code && r.m === 'qty'; });
+      function add(f) { return mine.reduce(function (s, r) { return s + amount(r[f]); }, 0); }
+      var g = add('goal'), m = add('min');
+      return isNaN(g) || isNaN(m) ? p.name + ': numbers only, please' : g || m ? p.name + ': minimum ' + pieces(m) + ', target ' + pieces(g) + ' pieces' : '';
+    }).filter(String).join(' · ');
   }
 
   function personCard(d, p) {
@@ -281,7 +294,10 @@
   }
 
   function productBars(lines) {
-    return lines.map(function (t) { return t.qty ? bar(esc(t.name), t.doneQty, t.qty, 'var(--leaf)', pieces) : bar(esc(t.name), t.doneValue, t.value, 'var(--leaf)'); }).join('');
+    return lines.map(function (t) {
+      var short = t.short === undefined ? shortOf(t) : t.short;
+      return t.qty ? bar(esc(t.name), t.doneQty, t.qty, 'var(--leaf)', pieces, t.min, short) : bar(esc(t.name), t.doneValue, t.value, 'var(--leaf)', inr, t.min, short);
+    }).join('');
   }
 
   function detailCard(d) {
@@ -353,7 +369,7 @@
     if (!draft) return;
     var f = el.getAttribute('data-f'), o = el.getAttribute('data-o'), c = el.getAttribute('data-c');
     if (o) draft.over[o][c] = el.value;
-    else if (f) { var row = draft.rows[Number(el.closest('[data-row]').getAttribute('data-row'))]; if (f === 'n') row.by[c] = el.value; else row[f] = el.value; }
+    else if (f) { var row = draft.rows[Number(el.closest('[data-row]').getAttribute('data-row'))]; row[f] = el.value; }
     else return;
     unsure();
     totals();
@@ -371,10 +387,14 @@
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
     if (b.id === 'tmEdit' && !last.categories.length && !last.commit) openCats(true); // group first, then the numbers
-    else if (b.id === 'tmEdit') { closeForm(); note = ''; draft = toDraft(last.commit); open = true; render(); }
+    else if (b.id === 'tmEdit') { closeForm(); note = ''; draft = toDraft(last.commit, last.lastCommit); open = true; render(); }
     else if (b.id === 'tmFold') { open = !open; render(); $('tmFold').focus(); }
     else if (b.id === 'tmCancel') { closeForm(); open = false; render(); }
-    else if (b.id === 'tmLast') { draft = fromLast(last.lastCommit); render(); }
+    else if (b.hasAttribute('data-share')) {
+      var at = Number(b.getAttribute('data-share')), n = blank(draft.rows[at]); n.m = draft.rows[at].m; n.extra = true;
+      draft.rows.splice(at + 1, 0, n); render();
+    }
+    else if (b.hasAttribute('data-del')) { draft.rows.splice(Number(b.getAttribute('data-del')), 1); render(); }
     else if (b.id === 'tmCatEdit') openCats(false);
     else if (b.id === 'tmCatCancel') { closeForm(); render(); }
     else if (b.id === 'tmCatNew') { catDraft.push({ name: '', products: [] }); render(); view.querySelector('[data-cat="' + (catDraft.length - 1) + '"] [data-catname]').focus(); }
@@ -396,14 +416,17 @@
   });
 
   function commit(btn) {
-    // A category nobody has a number for is left out.
-    var lines = [], codes = last.people.map(function (p) { return p.code; });
+    // A category without numbers is left out.
+    var lines = [], bad = '', codes = last.people.map(function (p) { return p.code; });
     draft.rows.forEach(function (r) {
-      codes.forEach(function (c) {
-        if (String(r.by[c] || '').trim() === '') return;
-        var l = { staffCode: c, category: r.name }; l[r.m] = r.by[c]; lines.push(l);
-      });
+      var g = String(r.goal).trim(), m = String(r.min).trim();
+      if (!g && !m && !r.was) return;
+      if (!bad && !r.who) bad = 'Choose who ' + r.name + ' goes to.';
+      else if (!bad && !g) bad = 'Enter the target for ' + r.name + (r.was || r.left ? '.' : ', or clear its minimum to leave it out.');
+      else if (!bad && amount(m) > amount(g)) bad = 'The minimum for ' + r.name + ' is more than the target.';
+      var l = { staffCode: r.who, category: r.name, min: m }; l[r.m] = g; lines.push(l);
     });
+    if (bad) { C.showErr($('tmErr2'), bad); return; }
     if (!sure) { // committed numbers can't be taken back, so a slip is worth a second look
       sure = true; C.hideEl($('tmErr2'));
       $('tmSure').textContent = 'Please check the numbers. After this they can be increased, but not reduced, until the month is over.';
