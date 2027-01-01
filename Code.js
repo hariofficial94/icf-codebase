@@ -545,6 +545,7 @@ function doGet(e) {
     'ops-beta': 'ops_beta', // Operations page, new layout on trial (14 Nov 2026) -- Flipkart lane on top; the classic Ops page is untouched
     'cre-beta': 'cre_beta', // CRE page, new layout on trial (Oct 2026) -- a separate file; the classic CRE page is untouched
     'accounts-beta': 'accounts_beta', // Accounts page, new layout on trial (13 Nov 2026) -- the classic Accounts page is untouched
+    customers: 'customers', // Customer accounts, view only (Dec 2026) -- Accounts, Directors and Admin; see Customers.js
     rental: 'rental'     // Rentals (Oct 2026) -- one page for CRE, Accounts, Ops and Ananthu; see Rental.js
   };
   var file = fileMap[page] || 'index';
@@ -562,6 +563,7 @@ function doGet(e) {
     'accounts-beta': 'ICF Accounts (Beta)',
     'dashboard-beta': 'ICF Dashboard (Beta)',
     'ops-beta': 'ICF Operations (Beta)',
+    customers: 'ICF Customer Accounts',
     rental: 'ICF Rentals'
   };
   // Evaluated as a template (not a plain file) so each page can pull in the
@@ -3205,8 +3207,8 @@ var ROLES = ['CRE', 'Accounts', 'Director', 'Admin', 'Ops', 'Gate'];
 var SESSION_SECONDS = 21600;   // 6 h -- CacheService maximum
 var LOCKOUT_ATTEMPTS = 5;
 var LOCKOUT_SECONDS = 900;     // 15 min
-var PAGE_ROLES = { cre: ['CRE'], accounts: ['Accounts'], dashboard: ['Director'], admin: [], settings: ['Director'], ops: ['Ops'], gate: ['Gate'], rental: ['CRE', 'Accounts', 'Ops', 'Director'] }; // Admin is always allowed...
-var PAGE_LABELS = { cre: 'the CRE page', accounts: 'the Accounts page', dashboard: 'the Owner Dashboard', admin: 'the Admin page', settings: 'the Settings page', ops: 'the Operations page', gate: 'the Gate page', rental: 'the Rentals page' };
+var PAGE_ROLES = { cre: ['CRE'], accounts: ['Accounts'], dashboard: ['Director'], admin: [], settings: ['Director'], ops: ['Ops'], gate: ['Gate'], customers: ['Accounts', 'Director'], rental: ['CRE', 'Accounts', 'Ops', 'Director'] }; // Admin is always allowed...
+var PAGE_LABELS = { cre: 'the CRE page', accounts: 'the Accounts page', dashboard: 'the Owner Dashboard', admin: 'the Admin page', settings: 'the Settings page', ops: 'the Operations page', gate: 'the Gate page', customers: 'the Customer accounts page', rental: 'the Rentals page' };
 var DIRECTOR_ONLY_PAGES = { settings: true }; // ...except on these: Directors only, Admins too are refused (Oct 2026)
 
 /** May this role open this page? Admin may open everything except DIRECTOR_ONLY_PAGES. */
@@ -3369,6 +3371,11 @@ function apiMap_() {
   if (typeof creDashApiMap_ === 'function') {
     var extraCd = creDashApiMap_();
     for (var kCd in extraCd) map[kCd] = extraCd[kCd];
+  }
+  // Customer accounts, view only (29 Dec 2026) -- Customers.gs.
+  if (typeof customersApiMap_ === 'function') {
+    var extraCa = customersApiMap_();
+    for (var kCa in extraCa) map[kCa] = extraCa[kCa];
   }
   // Sales team: who reports to whom, targets, My team tab (29 Dec 2026) -- SalesTeam.gs.
   if (typeof salesTeamApiMap_ === 'function') {

@@ -99,6 +99,8 @@
       ['Requests, staff and cover', ['getAdminData', 'getStandbyAdmin'], ['Finding requests waiting for you…']],
       ['Returns and cancellations', ['getReturnsAdmin', 'getCancellationsAdmin'], ['Checking returns and cancellations…']],
       ['Sales team and waivers', ['getSalesTeamAdmin', 'getWaiverAdmin'], ['Checking the sales team and waivers…']]] },
+    customers: { main: [['getCustomerAccounts']], steps: [
+      ['Customer accounts and dues', ['getCustomerAccounts'], ['Adding up what each customer owes…']]] },
     settings: { main: [['getSettingsData']], steps: [['Settings', ['getSettingsData'], ['Getting the settings…']]] }
   };
   var PAGE = window.ICF_PAGE || 'cre';
