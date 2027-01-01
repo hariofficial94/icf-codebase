@@ -203,7 +203,7 @@ function getSalesTeam_(form) {
     head: { code: head, name: staffMap[head].name }, isMe: head === me.code,
     heads: me.role === 'CRE' ? [] : heads.map(function (h) { return { code: h, name: staffMap[h].name }; }),
     month: month, months: [-2, -1, 0, 1, 2].map(function (n) { return stMonthShift_(stThisMonth_(), n); }),
-    catalog: getProductList_().map(function (p) { return String(p).trim(); }), canCommit: head === me.code && stEditable_(month),
+    categories: scCategories_(head), catalog: getProductList_().map(function (p) { return String(p).trim(); }), canCommit: head === me.code && stEditable_(month),
     commit: commit && { version: commit.version, at: Utilities.formatDate(new Date(commit.atMs), tz, 'dd-MMM, hh:mm a'), lines: commit.lines, overall: commit.overall },
     lastCommit: last && { lines: last.lines, overall: last.overall },
     gone: commit ? commit.lines.map(function (l) { return l.code; }).concat(Object.keys(commit.overall)).filter(function (c, i, a) { return !P[c] && a.indexOf(c) === i; })

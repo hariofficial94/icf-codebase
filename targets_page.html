@@ -34,6 +34,8 @@
   .tp-pace { position: absolute; top: 3px; height: 24px; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
   .tp-row .d { font-size: 13px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; } .tp-row .d small { display: block; font-weight: 400; font-size: 12px; color: var(--text-2); }
   .tp-svg { display: block; width: 100%; margin-top: 6px; } .tp-svg text { font-size: 11px; fill: var(--text-2); font-variant-numeric: tabular-nums; } .tp-svg .grid { stroke: var(--border); }
+  .tp-mix { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px 28px; margin-top: 12px; font-size: 12.5px; } .tp-mix b { font-size: 13px; }
+  .tp-mix div div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; } .tp-mix .z { color: var(--text-2); }
   .tp-tab { margin-top: 10px; font-size: 12.5px; } .tp-tab summary { cursor: pointer; color: var(--text-2); } .tp-tab div { max-height: 260px; overflow: auto; margin-top: 6px; }
   .tp-tab table { border-collapse: collapse; font-variant-numeric: tabular-nums; } .tp-tab th, .tp-tab td { text-align: right; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); } .tp-tab th { color: var(--text-2); font-weight: 600; }
   @media (max-width: 1000px) { .tp-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tp-hero .tp-main { grid-column: 1 / -1; } }
@@ -54,7 +56,7 @@
       '<div class="tp-acts"><button class="btn sm" type="button" id="tpRefresh">↻ Refresh</button></div></div>' +
     '<div class="pf-controls"><select class="inp tb-select" id="tpHead" title="Sales head" style="display:none;"></select><select class="inp tb-select" id="tpMonth" title="Month"></select>' +
       '<select class="inp tb-select" id="tpWho" title="Whose targets" style="display:none;"></select>' +
-      '<div class="pf-seg" id="tpMode"><button type="button" data-m="all" class="on">Overall</button><button type="button" data-m="product">By product</button></div>' +
+      '<div class="pf-seg" id="tpMode"><button type="button" data-m="all" class="on">Overall</button><button type="button" data-m="category">By category</button></div>' +
       '<div class="pf-seg" id="tpMetric"></div><span class="pf-period" id="tpAsOf"></span></div>' +
     '<div class="err" id="tpErr"></div><div id="tpOut"><div class="loading">Loading the targets…</div></div>';
 
@@ -62,7 +64,7 @@
   // The four things a target can be set on. Blue is money collected, as on My performance.
   var METRICS = [
     { key: 'pieces', name: 'Products', long: 'Products sold', money: false, c: 'var(--s1)' },
-    { key: 'pvalue', name: 'Product value', long: 'Value of products with a ₹ target', money: true, c: 'var(--s1)' },
+    { key: 'pvalue', name: 'Category value', long: 'Value of categories with a ₹ target', money: true, c: 'var(--s1)' },
     { key: 'value', name: 'Order value', long: 'Order value', money: true, c: 'var(--s1)' },
     { key: 'collect', name: 'Money collected', long: 'Money collected', money: true, c: 'var(--s2)' }];
 
@@ -207,7 +209,7 @@
       $('tpOut').innerHTML = '<div class="pf-card"><div class="pf-empty">' + (who ? esc(people[0].name) + ' has no target for ' : d.seesAll ? 'No targets have been committed for ' : 'You have no target yet for ') + esc(monthName(d.month)) + '.' + (d.seesAll && !d.committed ? ' Set them on My team.' : '') + '</div></div>';
       return;
     }
-    if (mode === 'product') renderProducts(people); else renderOverall(people, have);
+    if (mode === 'category') renderCategories(people); else renderOverall(people, have);
   }
 
   function renderOverall(people, have) {
@@ -220,7 +222,7 @@
     $('tpOut').innerHTML = heroHtml(m, t) +
       '<div class="pf-card pf-wide" id="tpBars"><h4>Target and achievement' + (team ? ', person by person' : '') + '</h4><div class="sub">' + (team ? esc(m.long) + ', ' : '') + esc(monthName(last.month)) + '</div>' + barsHtml(rows) +
         (rest.length ? '<div class="pf-note">No target on this for ' + esc(rest.join(' and ')) + '.' + (m.key === 'value' || m.key === 'collect' ? ' Their figures still count towards the whole team.' : '') + '</div>' : '') +
-        (extra && (!team || m.key === 'pieces') ? '<div class="pf-note">' + num(extra) + (extra === 1 ? ' piece' : ' pieces') + ' of other products sold as well, on top of the products with a target.</div>' : '') + '</div>' +
+        (extra && (!team || m.key === 'pieces') ? '<div class="pf-note">' + num(extra) + (extra === 1 ? ' piece' : ' pieces') + ' of other products sold as well, outside the categories with a target.</div>' : '') + '</div>' +
       '<div class="pf-card pf-wide" id="tpLine"><h4>How the month is going</h4><div class="sub">' + esc(m.long) + ', adding up day by day</div>' +
         '<div class="tp-legend"><span><i style="height:2px;background:' + m.c + '"></i>Achieved so far</span><span><i style="height:0;border-top:1.5px dashed var(--text-2);border-radius:0"></i>Even pace to the target</span></div>' +
         '<div id="tpPlot"></div>' + tableHtml(m, t) + '<div class="pf-tip"></div></div>';
@@ -228,22 +230,28 @@
     wireBars($('tpBars'), rows); wireLine($('tpLine'));
   }
 
-  function renderProducts(people) {
+  function renderCategories(people) {
     var by = {}, rows = [];
     people.forEach(function (p) {
       p.lines.forEach(function (l) {
-        var k = l.product + (l.qty ? '|q' : '|v'), r = by[k];
-        if (!r) rows.push(r = by[k] = { name: l.product, done: 0, goal: 0, money: !l.qty, c: 'var(--s1)', tip: [] });
+        var k = l.name + (l.qty ? '|q' : '|v'), r = by[k];
+        if (!r) rows.push(r = by[k] = { name: l.name, done: 0, goal: 0, money: !l.qty, c: 'var(--s1)', tip: [], sold: {} });
         var f = fmt(r.money), done = l.qty ? l.doneQty : l.doneValue, goal = l.qty || l.value;
         r.done += done; r.goal += goal;
+        l.sold.forEach(function (x) { r.sold[x.name] = (r.sold[x.name] || 0) + (l.qty ? x.qty : x.value); });
         if (people.length > 1) r.tip.push(p.name + ': ' + f(done) + ' of ' + f(goal));
       });
     });
-    if (!rows.length) { $('tpOut').innerHTML = '<div class="pf-card"><div class="pf-empty">No product targets for ' + esc(monthName(last.month)) + ', only overall amounts.</div></div>'; return; }
+    if (!rows.length) { $('tpOut').innerHTML = '<div class="pf-card"><div class="pf-empty">No category targets for ' + esc(monthName(last.month)) + ', only overall amounts.</div></div>'; return; }
     rows.sort(function (a, b) { return a.done / a.goal - b.done / b.goal || b.goal - a.goal; });
     var met = rows.filter(function (r) { return r.done >= r.goal; }).length;
-    $('tpOut').innerHTML = '<div class="pf-card pf-wide" id="tpBars"><h4>Target and achievement, product by product</h4><div class="sub">' + esc(monthName(last.month)) + ' · ' + met + ' of ' + rows.length + (rows.length === 1 ? ' product' : ' products') + ' at target · furthest from target first</div>' + barsHtml(rows) +
-      (rows.some(function (r) { return r.money; }) ? '<div class="pf-note">When an order has several products, its value is shared out by quantity and usual price, so ₹ figures for a product are estimates.</div>' : '') + '</div>';
+    $('tpOut').innerHTML = '<div class="pf-card pf-wide" id="tpBars"><h4>Target and achievement, category by category</h4><div class="sub">' + esc(monthName(last.month)) + ' · ' + met + ' of ' + rows.length + (rows.length === 1 ? ' category' : ' categories') + ' at target · furthest from target first</div>' + barsHtml(rows) +
+      (rows.some(function (r) { return r.money; }) ? '<div class="pf-note">When an order has several products, its value is shared out by quantity and usual price, so ₹ figures for a category are estimates.</div>' : '') + '</div>' +
+      '<div class="pf-card pf-wide"><h4>What counts in each category</h4><div class="sub">Any mix of these products counts. The number is what has been sold this month.</div><div class="tp-mix">' +
+      rows.map(function (r) {
+        var f = fmt(r.money), names = Object.keys(r.sold).sort(function (a, b) { return r.sold[b] - r.sold[a]; });
+        return '<div><b>' + esc(r.name) + '</b>' + names.map(function (n) { return '<div' + (r.sold[n] ? '' : ' class="z"') + '><span>' + esc(n) + '</span><span>' + f(r.sold[n]) + '</span></div>'; }).join('') + '</div>';
+      }).join('') + '</div></div>';
     wireBars($('tpBars'), rows);
   }
 

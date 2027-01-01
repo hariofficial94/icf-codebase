@@ -74,14 +74,15 @@ function spSales_(rows, staffMap) {
   return list;
 }
 
-/** Commitment lines with what's been sold in [a, b). sales = this person's own rows of spSales_. */
+/** Commitment lines (one per category) with what's been sold in [a, b), and which products. sales = this person's own rows of spSales_. */
 function spProgress_(lines, sales, a, b) {
   return lines.map(function (t) {
-    var key = spKey_(t.product), q = 0, v = 0;
+    var q = 0, v = 0, by = {}, sold = t.items.map(function (n) { return by[spKey_(n)] = { name: n, qty: 0, value: 0 }; });
     sales.forEach(function (o) {
-      if (o.ms >= a && o.ms < b) o.parts.forEach(function (p) { if (p.key === key) { q += p.qty; v += p.value; } });
+      if (o.ms >= a && o.ms < b) o.parts.forEach(function (p) { var x = by[p.key]; if (x) { q += p.qty; v += p.value; x.qty += p.qty; x.value += p.value; } });
     });
-    return { product: t.product, qty: t.qty, value: t.value, doneQty: q, doneValue: Math.round(v) };
+    sold.forEach(function (x) { x.value = Math.round(x.value); });
+    return { name: t.name, sold: sold, qty: t.qty, value: t.value, doneQty: q, doneValue: Math.round(v) };
   });
 }
 

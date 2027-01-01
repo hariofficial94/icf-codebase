@@ -33,10 +33,10 @@
   }
   function render(t) {
     if (!t) { box.innerHTML = ''; return; }
-    var items = t.lines.map(function (l) { return l.qty ? item(l.product, l.doneQty, l.qty, num) : item(l.product, l.doneValue, l.value, inr); });
+    var items = t.lines.map(function (l) { return l.qty ? item(l.name, l.doneQty, l.qty, num) : item(l.name, l.doneValue, l.value, inr); });
     if (t.collect) items.unshift(item('Money collected', t.doneCollect, t.collect, inr));
     if (t.value) items.unshift(item('Order value', t.doneValue, t.value, inr));
-    // A long product list would push the orders off the screen: the rest is on the Targets page.
+    // A long list would push the orders off the screen: the rest is on the Targets page.
     var rail = document.getElementById('railTargets'), more = Math.max(0, items.length - 4), label = more ? 'See all ' + items.length + ' with graphs' : 'See the graphs';
     var h = (rail ? items.slice(0, 4) : items).join('');
     var link = rail ? '<button type="button" class="ts-more">' + label + ' →</button>' : '';

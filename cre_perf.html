@@ -442,7 +442,7 @@
     }
     return '<div class="pf-card pf-wide"><h4>Target for ' + MON[Number(month.slice(5)) - 1] + ' ' + month.slice(0, 4) + '</h4><div class="sub">This calendar month so far, whatever period is picked above</div>' +
       '<div class="pf-bars">' + row('Order value logged', t.doneValue, t.value, col(S1)) + row('Money collected', t.doneCollect, t.collect, col(S2)) +
-      t.lines.map(function (p) { return p.qty ? row(esc(p.product), p.doneQty, p.qty, col(S1), num) : row(esc(p.product), p.doneValue, p.value, col(S1)); }).join('') + '</div></div>';
+      t.lines.map(function (p) { return p.qty ? row(esc(p.name), p.doneQty, p.qty, col(S1), num) : row(esc(p.name), p.doneValue, p.value, col(S1)); }).join('') + '</div></div>';
   }
 
   function render(d) {
