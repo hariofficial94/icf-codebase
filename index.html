@@ -198,7 +198,7 @@
   <script>window.ICF_PAGE = 'cre';</script>
   <?!= include('auth'); ?>
   <?!= include('docs_panel'); ?>
-  <div id="targetStrip"></div>
+  <div id="targetStrip" data-page="<?= ScriptApp.getService().getUrl() ?>?page=cre-beta&amp;open=targets"></div>
   <div class="stat-strip" id="statStrip">
     <div class="stat-card clickable" data-set="all" data-title="All my orders">
       <div class="stat-value" id="statTotal">&ndash;</div>

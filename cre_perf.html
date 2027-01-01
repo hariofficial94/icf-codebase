@@ -3,7 +3,10 @@
   Its own tab on the CRE page (rail button "My performance", view-perf in
   cre_beta.html). Pulled in after cre_beta's script; uses window.ICF_CRE.
   Server side: getCrePerformance in CreDash.gs. Loads only when the tab is
-  opened (and again on the minute reload while it's on screen).
+  opened, on the Refresh button, and by itself every 30 minutes while on screen.
+  A sales head opens a team member's figures from My team: they get their own
+  button in the side menu and their own heading, so "My performance" is always
+  the signed-in person's (1 Jan 2027).
 
   Every figure that belongs to a period is compared with an earlier window the
   CRE picks: the period just before, or the same dates a week / a month /
@@ -14,6 +17,8 @@
   dataviz palette validator for both themes.
 -->
 <style>
+  .pf-acts { display: flex; gap: 8px; margin-left: auto; flex: none; }
+  .pf-initial { width: 24px; height: 24px; border: 1.8px solid currentColor; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
   .pf-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
   .pf-seg { display: inline-flex; border: 1px solid var(--border-2); border-radius: 7px; overflow: hidden; flex-wrap: wrap; }
   .pf-seg button { height: 32px; padding: 0 12px; border: none; border-right: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -110,8 +115,9 @@
   var AUTO_CMP = { week: 'week', month: 'month', lastmonth: 'month', '30': 'prior', '90': 'prior', quarter: 'prior', fy: 'prior', custom: 'prior' };
 
   view.innerHTML =
-    '<div class="page-head"><div><h1 class="page-title">My performance</h1>' +
-      '<div class="page-sub" id="pfSub">What you achieved in the period you pick, against an earlier period.</div></div></div>' +
+    '<div class="page-head"><div><h1 class="page-title" id="pfTitle">My performance</h1>' +
+      '<div class="page-sub" id="pfSub">What you achieved in the period you pick, against an earlier period.</div></div>' +
+      '<div class="pf-acts"><button class="btn sm" type="button" id="pfBack" style="display:none;">← My team</button><button class="btn sm" type="button" id="pfRefresh">↻ Refresh</button></div></div>' +
     '<div class="pf-controls">' +
       '<select class="inp tb-select" id="pfCre" style="display:none;" title="CRE"></select>' +
       '<div class="pf-seg" id="pfPresets">' + PRESETS.map(function (p) { return '<button type="button" data-p="' + p[0] + '">' + p[1] + '</button>'; }).join('') + '</div>' +
@@ -124,6 +130,8 @@
     '<div id="pfOut"><div class="loading">Loading your figures…</div></div>';
 
   var preset = '30', cmp = null, loaded = false, last = null, reqSeq = 0, chartMode = 'cum';
+  var who = null, loadedAt = 0; // who: the team member on screen ({ code, name }), null = the signed-in person's own page
+  var AUTO_MS = 30 * 60000;
   try { preset = localStorage.getItem('icf_cre_perf_preset') || '30'; chartMode = localStorage.getItem('icf_cre_perf_chart') || 'cum'; } catch (e) {}
   if (preset === 'custom' || !AUTO_CMP[preset]) preset = '30'; // Last 30 days by default: early in a month, "This month" is nearly empty for everyone
 
@@ -151,22 +159,59 @@
     load();
   }
   C.each($('pfPresets').querySelectorAll('button'), function (b) { b.addEventListener('click', function () { setPreset(b.getAttribute('data-p')); }); });
-  $('pfGo').addEventListener('click', load);
-  $('pfCre').addEventListener('change', load);
+  $('pfGo').addEventListener('click', function () { load(); });
+  $('pfRefresh').addEventListener('click', function () { load('refresh'); }); // the spinner comes from refresh_spinner.html
+  $('pfBack').addEventListener('click', function () { $('railTeam').click(); });
+  $('pfCre').addEventListener('change', function () {
+    if (who) show({ code: this.value, name: this.options[this.selectedIndex].text }); else load();
+  });
   $('pfCmp').addEventListener('change', function () { cmp = $('pfCmp').value; load(); });
   paintPresets(); cmp = AUTO_CMP[preset]; $('pfCmp').value = cmp;
 
-  function load() {
+  // ---- whose page it is ----
+  var railOther = document.createElement('button');
+  railOther.className = 'rail-btn'; railOther.type = 'button'; railOther.id = 'railPerfOther'; railOther.style.display = 'none';
+  railOther.innerHTML = '<span class="pf-initial" aria-hidden="true"></span><span class="rail-tip"></span>';
+  $('railTeam').parentNode.insertBefore(railOther, $('railTeam').nextSibling);
+  var other = null; // the team member the extra button opens
+  function paintWho() {
+    var onScreen = view.classList.contains('show');
+    $('pfTitle').textContent = who ? who.name + '’s performance' : 'My performance';
+    $('pfBack').style.display = who ? '' : 'none';
+    $('pfCre').style.display = 'none'; // render() shows it where there is a choice
+    railOther.style.display = other ? '' : 'none';
+    if (other) { railOther.firstChild.textContent = other.name.charAt(0).toUpperCase(); railOther.lastChild.textContent = other.name + '’s performance'; railOther.setAttribute('aria-label', other.name + '’s performance'); }
+    railOther.classList.toggle('active', onScreen && !!who);
+    if (onScreen) $('railPerf').classList.toggle('active', !who);
+  }
+  /** Puts a person's page on screen: p = a team member, or null for your own. */
+  function show(p) {
+    if ((who && who.code) !== (p && p.code)) { reqSeq++; loaded = false; last = null; $('pfOut').style.opacity = ''; $('pfPeriod').innerHTML = ''; $('pfSub').textContent = ''; }
+    who = p; if (p) other = p;
+    paintWho();
+    if (loaded && Date.now() - loadedAt < AUTO_MS) { render(last); return; }
+    if (preset === 'custom' && !($('pfFrom').value && $('pfTo').value)) setPreset('month'); else load();
+  }
+  railOther.addEventListener('click', function () { C.go('perf'); show(other); });
+
+  /** how: 'refresh' = the button (it has its own spinner), 'auto' = in the background, otherwise dim the old figures. */
+  function load(how) {
     var r = preset === 'custom' ? [$('pfFrom').value, $('pfTo').value] : rangeFor(preset);
     if (!r[0] || !r[1]) return;
     var seq = ++reqSeq;
     if (!last) $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
-    else $('pfOut').style.opacity = '0.55';
+    else if (!how) $('pfOut').style.opacity = '0.55';
     authRun()
-      .withSuccessHandler(function (d) { if (seq !== reqSeq) return; loaded = true; last = d; $('pfOut').style.opacity = ''; render(d); })
-      .withFailureHandler(function (e) { if (seq !== reqSeq) return; $('pfOut').style.opacity = ''; $('pfOut').innerHTML = '<div class="err show">' + esc(C.errText(e)) + '</div>'; })
-      .getCrePerformance({ from: r[0], to: r[1], compare: cmp, staffCode: $('pfCre').value || '' });
+      .withSuccessHandler(function (d) { if (seq !== reqSeq) return; loaded = true; loadedAt = Date.now(); last = d; $('pfOut').style.opacity = ''; render(d); })
+      .withFailureHandler(function (e) {
+        if (seq !== reqSeq) return;
+        $('pfOut').style.opacity = '';
+        if (how === 'auto' && last) { loadedAt = Date.now(); return; } // keep the figures on screen; the time shown says how old they are
+        $('pfOut').innerHTML = '<div class="err show">' + esc(C.errText(e)) + '</div>'; })
+      .getCrePerformance({ from: r[0], to: r[1], compare: cmp, staffCode: who ? who.code : isCre() ? '' : $('pfCre').value || '' });
   }
+
+  function isCre() { return !!window.ICF_STAFF && window.ICF_STAFF.role === 'CRE'; }
 
   // ---- formatting ----
   function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
@@ -308,7 +353,7 @@
   // ---- top products: one bar per product, units ----
   function productsHtml(d) {
     var list = d.products || [];
-    var head = '<h4>Top products</h4><div class="sub">Units on the orders you logged · change against ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '</div>';
+    var head = '<h4>Top products</h4><div class="sub">Units on the orders logged · change against ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '</div>';
     if (!list.length) return '<div class="pf-card">' + head + '<div class="pf-empty">No products logged in this period.</div></div>';
     var max = Math.max.apply(null, list.map(function (p) { return p.qty; })) || 1, c = col(S1);
     return '<div class="pf-card">' + head + '<div class="pf-bars">' + list.map(function (p) {
@@ -323,7 +368,7 @@
   // ---- states: pie (top 6 + Other) beside ranked bars ----
   function statesHtml(d) {
     var all = d.states || [];
-    var head = '<h4>States</h4><div class="sub">Order value you logged, by delivery state · change against ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '</div>';
+    var head = '<h4>States</h4><div class="sub">Order value logged, by delivery state · change against ' + esc(fmtRange(d.prevFrom, d.prevTo)) + '</div>';
     if (!all.length) return '<div class="pf-card">' + head + '<div class="pf-empty">No orders logged in this period.</div></div>';
     var total = all.reduce(function (s, x) { return s + x.value; }, 0) || 1;
     var cats = col(CAT), other = col(OTHER);
@@ -402,9 +447,11 @@
 
   function render(d) {
     var c = d.cur, p = d.prev, n = d.now;
-    if (d.canPick) {
-      var sel = $('pfCre'); sel.style.display = '';
-      if (sel.options.length !== d.cres.length) sel.innerHTML = d.cres.map(function (x) { return '<option value="' + esc(x.code) + '">' + esc(x.name) + '</option>'; }).join('');
+    if (who && d.cre.code !== who.code) { who = other = null; paintWho(); } // not in the team any more: the server sent your own
+    if (!isCre() && !who) $('pfTitle').textContent = d.cre.name + '’s performance'; // an Admin has no figures of their own
+    if (d.canPick && (who || !isCre())) {
+      var sel = $('pfCre'), list = d.cres.filter(function (x) { return !isCre() || x.code !== window.ICF_STAFF.code; }); sel.style.display = '';
+      sel.innerHTML = list.map(function (x) { return '<option value="' + esc(x.code) + '">' + esc(x.name) + '</option>'; }).join('');
       sel.value = d.cre.code;
     }
     var cmpName = { prior: 'the ' + d.days + ' day' + (d.days === 1 ? '' : 's') + ' just before', week: 'the same dates last week',
@@ -424,25 +471,25 @@
     var cmpHead = '<div class="h"><span>In the period</span><span>vs earlier</span></div>';
     var types = Object.keys(c.types || {}).map(function (k) { return k + ' ' + c.types[k]; }).join(' · ');
     html += '<div class="pf-grid">';
-    html += '<div class="pf-card"><h4>Sales</h4><div class="sub">Orders you logged</div><div class="pf-kv">' + cmpHead +
+    html += '<div class="pf-card"><h4>Sales</h4><div class="sub">Orders logged</div><div class="pf-kv">' + cmpHead +
       kvp('Orders logged', c.orders, p.orders) + kvp('Order value', c.value, p.value, 'inr') + kvp('Average order', c.avgOrder, p.avgOrder, 'inr') +
       kvp('Logged, later cancelled', c.cancelledOrders, p.cancelledOrders, 'num', true) +
       (types ? kv('Order types', esc(types)) : '') + '</div></div>';
-    html += '<div class="pf-card"><h4>Collections</h4><div class="sub">Payments Accounts verified on your orders</div><div class="pf-kv">' + cmpHead +
+    html += '<div class="pf-card"><h4>Collections</h4><div class="sub">Payments Accounts verified on these orders</div><div class="pf-kv">' + cmpHead +
       kvp('Money collected', c.collected, p.collected, 'inr') + kvp('Payments verified', c.payments, p.payments) + kvp('Orders fully paid off', c.cleared, p.cleared) +
       '<div class="h">Right now</div>' +
       kv('Balance outstanding', inr(n.outstanding) + ' · ' + n.outstandingOrders, n.outstanding ? 'amber' : '') +
       kv('…of which already dispatched', inr(n.dispatchedUnpaid) + ' · ' + n.dispatchedUnpaidOrders, n.dispatchedUnpaid ? 'red' : '') +
       kv('Follow-up dates passed', n.followUpsOverdue, n.followUpsOverdue ? 'red' : '') + '</div>' +
       '<div class="pf-note">Flipkart orders are settled monthly by Accounts, so they aren’t counted as collections here.</div></div>';
-    html += '<div class="pf-card"><h4>Fulfilment</h4><div class="sub">Your orders that moved</div><div class="pf-kv">' + cmpHead +
+    html += '<div class="pf-card"><h4>Fulfilment</h4><div class="sub">Orders that moved</div><div class="pf-kv">' + cmpHead +
       kvp('Dispatched', c.dispatched, p.dispatched) + kvp('Delivered', c.delivered, p.delivered) +
       kvp('Dispatch → delivery marked', c.avgDaysToDelivered, p.avgDaysToDelivered, 'days', true) +
       kvp('Cancellations approved', c.cancellations, p.cancellations, 'num', true) + kvp('Returns raised', c.returns, p.returns, 'num', true) +
       '<div class="h">Right now</div>' +
-      kv('Waiting for your delivery update', n.awaitingUpdate, n.awaitingUpdate ? 'amber' : '') +
+      kv('Waiting for a delivery update', n.awaitingUpdate, n.awaitingUpdate ? 'amber' : '') +
       kv('…dispatched over 3 days ago', n.overdueUpdate, n.overdueUpdate ? 'red' : '') + '</div></div>';
-    html += '<div class="pf-card"><h4>Responsiveness</h4><div class="sub">How quickly things move once they’re with you</div><div class="pf-kv">' + cmpHead +
+    html += '<div class="pf-card"><h4>Responsiveness</h4><div class="sub">How quickly things move once they’re with the CRE</div><div class="pf-kv">' + cmpHead +
       kvp('“Collect payment” asks from Ops', c.payAsks, p.payAsks) +
       kvp('Average time to act on them', c.reactAvgHours, p.reactAvgHours, 'hrs', true) +
       kv('Acted on within a working day', c.payAsks ? c.reactWithinDay + ' of ' + c.payAsks : '–', '', p.payAsks ? '<span>was ' + p.reactWithinDay + ' of ' + p.payAsks + '</span>' : '') +
@@ -450,19 +497,14 @@
       '<div class="h">Right now</div>' +
       kv('Goods ready, waiting for payment', n.waitingForPayNow + (n.waitingForPayNow ? ' · oldest ' + n.oldestWaitDays + ' working day' + (n.oldestWaitDays === 1 ? '' : 's') : ''), n.waitingForPayNow ? 'red' : '') +
       kv('Follow-up dates passed', n.followUpsOverdue, n.followUpsOverdue ? 'red' : '') + '</div>' +
-      '<div class="pf-note">“Time to act” runs from Ops asking you to collect payment until you tell Accounts the customer paid, ask the admin, or the payment is recorded (Sundays and holidays left out). Asks still open count up to now.</div></div>';
+      '<div class="pf-note">“Time to act” runs from Ops asking the CRE to collect payment until the CRE tells Accounts the customer paid, asks the admin, or the payment is recorded (Sundays and holidays left out). Asks still open count up to now.</div></div>';
     html += '</div>';
     $('pfOut').innerHTML = html;
     wireLineChart(); wireStates();
   }
 
   // My team (sales_team.html) opens one person's figures here.
-  window.ICF_PERF_SHOW = function (code, name) {
-    var sel = $('pfCre');
-    if (!Array.prototype.some.call(sel.options, function (o) { return o.value === code; })) sel.add(new Option(name, code));
-    sel.value = code;
-    if (preset === 'custom') setPreset('month'); else load();
-  };
+  window.ICF_PERF_SHOW = function (code, name) { show(window.ICF_STAFF && code === window.ICF_STAFF.code ? null : { code: code, name: name }); };
 
   var rsT = null;
   window.addEventListener('resize', function () { if (!last || !view.classList.contains('show')) return; clearTimeout(rsT); rsT = setTimeout(function () { render(last); }, 200); });
@@ -473,20 +515,21 @@
   // A new sign-in (another CRE on the same computer, or after a session ran out) starts this tab
   // over for whoever is signed in now, so one person's figures can never stay on screen for the next.
   document.addEventListener('icf-signed-in', function () {
-    reqSeq++; loaded = false; last = null;
-    $('pfCre').innerHTML = ''; $('pfCre').style.display = 'none';
+    reqSeq++; loaded = false; last = null; who = other = null;
+    $('pfCre').innerHTML = ''; paintWho();
     $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
-    if (view.classList.contains('show')) setPreset(preset);
+    if (view.classList.contains('show')) show(null);
   });
 
-  // Load when the tab is opened; refresh with the page's minute reload only while it's on screen.
-  $('railPerf').addEventListener('click', function () { if (!loaded) setPreset(preset); });
+  // Load when the tab is opened. The CRE page's minute reload is only the clock here: the figures
+  // are fetched again after 30 minutes, without dimming the page.
+  $('railPerf').addEventListener('click', function () { show(null); });
   var prevReload = window.ICF_RELOAD;
-  window.ICF_RELOAD = function () { if (prevReload) prevReload(); if (loaded && view.classList.contains('show')) load(); };
+  window.ICF_RELOAD = function () { if (prevReload) prevReload(); if (loaded && view.classList.contains('show') && Date.now() - loadedAt >= AUTO_MS) load('auto'); };
   var prevClear = window.ICF_CLEAR;
   window.ICF_CLEAR = function () {
     if (prevClear) prevClear();
-    reqSeq++; loaded = false; last = null; $('pfCre').innerHTML = ''; $('pfCre').style.display = 'none';
+    reqSeq++; loaded = false; last = null; who = other = null; $('pfCre').innerHTML = ''; paintWho();
     $('pfOut').innerHTML = '<div class="loading">Loading your figures…</div>';
   };
 })();

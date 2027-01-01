@@ -11,6 +11,10 @@
  * is emailed as a PDF to every active Director with an email in the Staff tab;
  * a revision shows the earlier numbers next to the new ones.
  *
+ * A COMMITTED NUMBER CAN ONLY GO UP (1 Jan 2027): from the first commit until the
+ * month is over, no person's number and no team total can be reduced or removed.
+ * Adding products or raising numbers is fine. See scNoReduction_.
+ *
  * Each CRE sees their own part on the CRE page (sales_target_strip.html) and in
  * My performance. Selling other products is fine and counts towards the
  * overall order value, not towards a product's number.
@@ -74,11 +78,12 @@ function scCollected_(owned, a, b) {
   return sum;
 }
 
-/** The strip on the CRE page: this month's own target with progress, or { target: null }. */
+/** The strip on the CRE page: this month's own target with progress, or { target: null }. team = show the Targets tab. */
 function getMyTarget_() {
   var me = CURRENT_STAFF_, tz = Session.getScriptTimeZone(), staffMap = getStaffMap_(false), month = stThisMonth_();
   var t = me.role === 'CRE' ? scPersonal_(me.code, month, staffMap) : null;
-  if (!t) return { target: null }; // cheap for everyone without a target: the orders aren't read
+  var rt = stReportsTo_(staffMap), team = me.role !== 'CRE' ? Object.keys(rt).length > 0 : !!rt[me.code] || stTeamOf_(me.code, staffMap).length > 0;
+  if (!t) return { target: null, team: team }; // cheap for everyone without a target: the orders aren't read
   var a = cdDayStartMs_(month + '-01', tz), b = cdDayStartMs_(stMonthShift_(month, 1) + '-01', tz);
   var rows = opsReadOrders_().rows, owned = {};
   var sales = spSales_(rows, staffMap).filter(function (o) { return o.owner === me.code; });
@@ -90,7 +95,7 @@ function getMyTarget_() {
     t.doneCollect = scCollected_(owned, a, b);
   }
   t.daysLeft = Math.round((b - cdDayStartMs_(todayYmd_(), tz)) / 86400000); // today included
-  return { target: t };
+  return { target: t, team: team };
 }
 
 function scDirectors_(staffMap) {
@@ -138,6 +143,8 @@ function commitSalesTargets_(form) {
     if (lines.length > SC_MAX_LINES) throw new Error('That is too many products. Remove some and try again.');
     if (before && scSame_(before, lines, overall)) throw new Error('Nothing has changed since the last commitment.');
 
+    if (before) scNoReduction_(before, lines, overall, codes, staffMap);
+
     var version = before ? before.version + 1 : 1, now = new Date(), by = stWho_();
     var out = lines.map(function (l) { return [month, version, me.code, l.code, 'Product', l.product, l.qty || '', l.value || '', '', by, now]; })
       .concat(overall.map(function (o) { return [month, version, me.code, o.code, 'Overall', '', '', o.value || '', o.collect || '', by, now]; }));
@@ -151,6 +158,34 @@ function commitSalesTargets_(form) {
   // The commitment is saved by now; a mail problem must not look like a failed save.
   var mail = scMail_(saved, before, me, staffMap);
   return { month: month, version: saved.version, emailedTo: mail.names, mailError: mail.error };
+}
+/**
+ * Throws if anything committed would go down. codes = the head and the current team.
+ * The numbers of someone who has left the team have to be taken over by the others,
+ * which the team total checks.
+ */
+function scNoReduction_(before, lines, overall, codes, staffMap) {
+  function flat(ls, os) {
+    var m = {};
+    function add(key, label, money, code, n) {
+      if (!n) return;
+      if (!m[key]) m[key] = { label: label, money: money, by: {}, total: 0 };
+      m[key].by[code] = (m[key].by[code] || 0) + n; m[key].total += n;
+    }
+    ls.forEach(function (l) { add(spKey_(l.product) + (l.qty ? '|q' : '|v'), l.product, !l.qty, l.code, l.qty || l.value); });
+    os.forEach(function (o) { add('|value', 'overall order value', true, o.code, o.value); add('|collect', 'money collected', true, o.code, o.collect); });
+    return m;
+  }
+  var was = flat(before.lines, Object.keys(before.overall).map(function (c) { return { code: c, value: before.overall[c].value, collect: before.overall[c].collect }; }));
+  var now = flat(lines, overall);
+  Object.keys(was).forEach(function (k) {
+    var w = was[k], n = now[k] || { by: {}, total: 0 };
+    function show(x) { return (w.money ? '₹' : '') + Number(x).toLocaleString('en-IN'); }
+    Object.keys(w.by).forEach(function (c) {
+      if (codes.indexOf(c) !== -1 && (n.by[c] || 0) < w.by[c]) throw new Error('A committed number can’t be reduced. ' + staffMap[c].name + ', ' + w.label + ': at least ' + show(w.by[c]) + '.');
+    });
+    if (n.total < w.total) throw new Error('A committed number can’t be reduced. Team total, ' + w.label + ': at least ' + show(w.total) + '.');
+  });
 }
 function scSame_(before, lines, overall) {
   function flat(ls, os) {
@@ -250,6 +285,7 @@ function scHtml_(c, before, me, staffMap) {
 function salesCommitApiMap_() {
   return {
     getMyTarget:           { fn: getMyTarget_,           roles: ['CRE'] },
+    getTargetPage:         { fn: getTargetPage_,         roles: ['CRE'] }, // SalesTargets.js
     commitSalesTargets:    { fn: commitSalesTargets_,    roles: ['CRE'], log: 'Committed sales targets' },
     emailSalesCommitment:  { fn: emailSalesCommitment_,  roles: ['CRE'], log: 'Emailed sales commitment' }
   };
