@@ -243,7 +243,8 @@ function scMail_(c, before, me, staffMap) {
     var opts = {
       to: to.map(function (s) { return s.email; }).join(','), subject: title + ' – ' + me.name,
       htmlBody: '<p><b>' + opsEsc_(me.name) + '</b> has ' + (c.version > 1 ? 'revised' : 'committed') + ' the sales numbers for <b>' + scMonthName_(c.month) + '</b>.</p>' +
-        '<p>The full list is attached as a PDF to print.</p><p style="color:#888;font-size:11px;">Automatic message from the ICF Order Tracker.</p>',
+        scHtml_(c, before, me, staffMap, true) +
+        '<p>The attached PDF also lists the products in each category, and can be printed and signed.</p><p style="color:#888;font-size:11px;">Automatic message from the ICF Order Tracker.</p>',
       attachments: [pdf]
     };
     if (/@/.test(staffMap[me.code].email)) opts.cc = staffMap[me.code].email;
@@ -255,8 +256,12 @@ function scMail_(c, before, me, staffMap) {
   }
 }
 
-/** The printed page. Rs. and not the rupee sign: the PDF converter's fonts may lack it. */
-function scHtml_(c, before, me, staffMap) {
+/**
+ * The printed page, or with brief the same numbers as tables for the email: four
+ * columns at most so it fits a phone, the number before a revision under the new one.
+ * Rs. and not the rupee sign: the PDF converter's fonts may lack it.
+ */
+function scHtml_(c, before, me, staffMap, brief) {
   var e = opsEsc_, tz = Session.getScriptTimeZone();
   var codes = [me.code].concat(stTeamOf_(me.code, staffMap));
   c.lines.map(function (l) { return l.code; }).concat(Object.keys(c.overall)).forEach(function (k) { if (codes.indexOf(k) === -1) codes.push(k); }); // left the team since
@@ -288,6 +293,27 @@ function scHtml_(c, before, me, staffMap) {
     var tot = function (n) { return '<td style="' + num + 'font-weight:bold;">' + (n ? n.toLocaleString('en-IN') : '–') + '</td>'; };
     var line = function (label, code) { return '<tr><td colspan="2" style="' + td + 'font-weight:bold;">' + e(label) + '</td>' + tot(sumOf(c, code, 'min')) + tot(sumOf(c, code, 'qty')) + (before ? tot(sumOf(before, code, 'min')) + tot(sumOf(before, code, 'qty')) : '') + '</tr>'; };
     rows += codes.filter(function (k) { return sumOf(c, k, 'qty') || sumOf(before, k, 'qty'); }).map(function (k) { return line('Pieces, ' + nameOf(k), k); }).join('') + line('Total pieces', '');
+  }
+
+  if (brief) {
+    var cell = function (now, was, bold) { // both already written out
+      return '<td style="' + num + 'white-space:nowrap;">' + (bold ? '<b>' + now + '</b>' : now) + (before && now !== was ? '<div style="font-size:11px;color:#666;">' + (was === '–' ? 'new' : 'was ' + was) + '</div>' : '') + '</td>';
+    };
+    var pcs = function (n) { return n ? n.toLocaleString('en-IN') : '–'; };
+    var head = function (labels) { return labels.map(function (l, i) { return '<th ' + (i > labels.length - 3 ? thn : th) + '>' + l + '</th>'; }).join(''); };
+    var body = list.map(function (x) {
+      var l = x.l, goal = l.qty ? 'qty' : 'value';
+      return '<tr><td style="' + td + '">' + e(l.name) + '</td><td style="' + td + '">' + e(nameOf(l.code)) + '</td>' +
+        cell(amt(l, x.now && x.now.min), amt(l, x.was && x.was.min)) + cell(amt(l, x.now && x.now[goal]), amt(l, x.was && x.was[goal]), true) + '</tr>';
+    }).join('');
+    if (sumOf(c, '', 'qty')) body += '<tr><td colspan="2" style="' + td + '"><b>Total pieces</b></td>' + cell(pcs(sumOf(c, '', 'min')), pcs(sumOf(before, '', 'min')), true) + cell(pcs(sumOf(c, '', 'qty')), pcs(sumOf(before, '', 'qty')), true) + '</tr>';
+    var of = function (x, k, key) { return rs(x && x.overall[k] && x.overall[k][key]); }, tn = scTeamTotal_(c), tb = scTeamTotal_(before);
+    var amounts = codes.filter(function (k) { return ['value', 'collect'].some(function (f) { return of(c, k, f) !== '–' || of(before, k, f) !== '–'; }); }).map(function (k) {
+      return '<tr><td style="' + td + '">' + e(nameOf(k)) + '</td>' + cell(of(c, k, 'value'), of(before, k, 'value')) + cell(of(c, k, 'collect'), of(before, k, 'collect')) + '</tr>';
+    }).join('');
+    if (amounts) amounts += '<tr><td style="' + td + '"><b>Team total</b></td>' + cell(rs(tn && tn.value), rs(tb && tb.value), true) + cell(rs(tn && tn.collect), rs(tb && tb.collect), true) + '</tr>';
+    return '<div style="max-width:560px;font-family:Arial,sans-serif;font-size:13px;">' + (body ? table(head(['Category', 'Sales person', 'Minimum', 'Target']), body) : '') +
+      (amounts ? table(head(['Overall', 'Order value', 'Money collected']), amounts) : '') + '</div>';
   }
 
   function money(label, key) {
