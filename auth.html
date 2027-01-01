@@ -304,9 +304,16 @@
             showLogin(msg.replace(/^.*SESSION_EXPIRED:\s*/, ''));
             return;
           }
+          // Refused because of maintenance, or because it ended since this page was opened: put
+          // the right screen up (maintenance.html). Never queued for later -- the page tells the
+          // person nothing was saved, and what they typed stays put.
+          if (/MAINTENANCE:|STALE:/.test(msg)) {
+            if (window.ICF_MAINT_CHECK) window.ICF_MAINT_CHECK();
+            err = new Error(msg.replace(/^.*(MAINTENANCE|STALE):\s*/, ''));
+          }
           if (call.fail) call.fail(err);
         })
-        .callApi(token, call.name, call.args);
+        .callApi(token, call.name, call.args, window.ICF_MAINT.rev);
     }
 
     // Drop-in for google.script.run -- see the note at the top of this file.
@@ -340,7 +347,8 @@
         .withFailureHandler(function (err) {
           loginBtn.disabled = false; loginBtn.textContent = 'Sign in';
           pinInput.value = '';
-          showMsg(loginMsg, (err && err.message) || 'Could not sign in.');
+          var why = (err && err.message) || 'Could not sign in.';
+          showMsg(loginMsg, why.indexOf('MAINTENANCE:') !== -1 ? 'The system is under maintenance. This staff code can\u2019t sign in until it is back.' : why);
           pinInput.focus();
         })
         .staffLogin(code, pin, PAGE);
@@ -397,7 +405,7 @@
           btn.disabled = false; btn.textContent = 'Change PIN';
           var msg = (err && err.message) || 'Could not change PIN.';
           if (msg.indexOf('SESSION_EXPIRED') !== -1) { saveToken(null); showLogin(msg.replace(/^.*SESSION_EXPIRED:\s*/, '')); return; }
-          showMsg(changeMsg, msg);
+          showMsg(changeMsg, msg.replace(/^.*MAINTENANCE:\s*/, ''));
         })
         .changeMyPin(token, cur, n1);
     });

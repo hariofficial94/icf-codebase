@@ -1,0 +1,124 @@
+<!--
+  Maintenance mode on every page (29 Dec 2026). Not included by any page
+  directly: Code.js include('auth') appends it, with window.ICF_MAINT = the state
+  when the page was opened. Server side and the full story: Maintenance.js.
+
+  Shows one of:
+    notice   a bar with a countdown; the page keeps working.
+    on       a full screen. The page underneath is left exactly as it was.
+    test bar for the Admin who started it and the test logins, who are let in.
+    ended    asks for a reload. "Go back" lets someone copy what they typed;
+             the server refuses everything from the old page meanwhile.
+-->
+<style>
+  .mt-screen { position: fixed; inset: 0; z-index: 20000; background: #f4f6f8; display: flex; align-items: center; justify-content: center; padding: 16px; font-family: 'Segoe UI', Arial, sans-serif; }
+  .mt-screen[hidden], .mt-bar[hidden], .mt-card button.mt-link[hidden] { display: none; }
+  .mt-card { width: 100%; max-width: 440px; background: #fff; border-radius: 8px; box-shadow: 0 2px 14px rgba(0,0,0,0.10); overflow: hidden; color: #222; }
+  .mt-head { background: #1F3864; color: #fff; padding: 18px 24px; }
+  .mt-head small { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; opacity: 0.8; }
+  .mt-head strong { display: block; font-size: 19px; margin-top: 2px; }
+  .mt-body { padding: 18px 24px 22px; font-size: 14px; line-height: 1.5; }
+  .mt-body p { margin: 0 0 10px; }
+  .mt-card a.mt-go { display: block; text-align: center; margin-top: 16px; padding: 11px; background: #1F3864; color: #fff; border-radius: 4px; font-size: 14px; font-weight: 600; text-decoration: none; }
+  .mt-card button.mt-link { width: auto; margin: 14px 0 0; padding: 0; background: none; border: none; color: #2E74B5; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .mt-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 19000; width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 14px; padding: 11px 18px; border-radius: 8px;
+            background: #fff1dc; color: #6b4300; border: 1px solid #f0c98a; box-shadow: 0 4px 18px rgba(0,0,0,0.18); font: 600 14px/1.4 'Segoe UI', Arial, sans-serif; }
+  .mt-bar.soon { background: #B00020; color: #fff; border-color: #B00020; }
+  .mt-bar { pointer-events: none; } /* a Save button under the bar can still be clicked */
+  .mt-bar a { color: inherit; white-space: nowrap; pointer-events: auto; }
+</style>
+
+<div class="mt-screen" id="mtScreen" role="alertdialog" aria-labelledby="mtTitle" aria-describedby="mtText" hidden>
+  <div class="mt-card">
+    <div class="mt-head"><small>ICF GROUP</small><strong id="mtTitle"></strong></div>
+    <div class="mt-body">
+      <div id="mtText"></div>
+      <a class="mt-go" id="mtReload" target="_top">Reload the page</a>
+      <button type="button" class="mt-link" id="mtSide"></button>
+    </div>
+  </div>
+</div>
+<div class="mt-bar" id="mtBar" role="status" hidden><span id="mtBarText"></span><a id="mtBarLink" target="_top">Reload</a></div>
+
+<script>
+(function () {
+  var info = window.ICF_MAINT, openedRev = info.rev;
+  var stale = false;      // maintenance ended since this page was opened
+  var startsAt = 0;       // this computer's clock, worked out from "starts in"
+  var steppedAside = '';  // 'on' = signing in to test, 'ended' = copying what was typed
+  var asking = false, timer = null;
+  var $ = function (id) { return document.getElementById(id); };
+  $('mtReload').href = $('mtBarLink').href = info.url;
+
+  function token() { try { return sessionStorage.getItem('icf_session_token'); } catch (e) { return null; } }
+
+  function screen(title, html, side, reload) {
+    $('mtTitle').textContent = title;
+    $('mtText').innerHTML = html;
+    $('mtSide').textContent = side;
+    $('mtSide').hidden = !side;
+    $('mtReload').style.display = reload ? '' : 'none';
+    $('mtScreen').hidden = false;
+  }
+  function bar(text, soon, reload) {
+    $('mtBarText').textContent = text;
+    $('mtBarLink').style.display = reload ? '' : 'none';
+    $('mtBar').classList.toggle('soon', !!soon);
+    $('mtBar').hidden = false;
+  }
+
+  function draw() {
+    $('mtScreen').hidden = true; $('mtBar').hidden = true;
+    if (info.phase !== steppedAside && !(steppedAside === 'ended' && stale)) steppedAside = '';
+
+    if (info.phase === 'on') {
+      if (info.allowed) { bar('Maintenance is on. Staff are locked out; you can test.', false, false); return; }
+      if (steppedAside === 'on') return;
+      screen('Under maintenance',
+        '<p>The system is being updated, so nobody can use it for a short while. Everything you saved is safe.</p>' +
+        '<p>Leave this page open. It will tell you when the system is back.</p>', token() ? '' : 'Sign in to test', false); // the sign-in form is only underneath when nobody is signed in on this tab
+      return;
+    }
+    if (stale) {
+      if (steppedAside === 'ended') { bar('Copy what you need, then reload. Nothing can be saved from this old page.', true, true); return; }
+      screen('The system is back',
+        '<p>Reload the page to carry on.</p>' +
+        '<p>Anything you typed but did not save will be cleared when you reload.</p>', 'Go back to copy what I typed', true);
+      return;
+    }
+    if (info.phase === 'notice') {
+      var left = Math.max(0, startsAt - Date.now()), min = Math.ceil(left / 60000);
+      bar(left > 60000 ? 'Maintenance starts in ' + min + ' minutes. Finish and save your work.'
+                       : 'Maintenance starts in less than a minute. Save now.', left <= 60000, false);
+    }
+  }
+
+  function take(s) {
+    info.phase = s.phase; info.allowed = s.allowed;
+    startsAt = Date.now() + s.startsInMs;
+    stale = s.rev !== openedRev;
+    draw();
+    clearTimeout(timer);
+    // Once a minute normally, sooner when something is about to change.
+    timer = setTimeout(check, s.phase === 'notice' ? Math.min(20000, s.startsInMs + 1000) : s.phase === 'on' ? 20000 : 60000);
+  }
+
+  function check() {
+    clearTimeout(timer);
+    if (document.hidden || asking) return; // a hidden tab asks as soon as it is looked at
+    asking = true;
+    google.script.run
+      .withSuccessHandler(function (s) { asking = false; take(s); })
+      .withFailureHandler(function () { asking = false; timer = setTimeout(check, 60000); }) // keep what's showing
+      .maintStatus(token());
+  }
+  window.ICF_MAINT_CHECK = check;
+
+  $('mtSide').addEventListener('click', function () { steppedAside = info.phase === 'on' ? 'on' : 'ended'; draw(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+  document.addEventListener('icf-signed-in', check); // a test login has just been let in
+
+  take(info);
+  if (info.phase === 'on') check(); // the page was served without knowing who this is
+})();
+</script>

@@ -571,6 +571,7 @@ function doGet(e) {
   // Only the Admin page uses this: an approval email links to
   // ?page=admin&req=<Request ID>, and that request is shown first.
   template.reqId = String((e && e.parameter && e.parameter.req) || '').replace(/[^A-Za-z0-9-]/g, '');
+  MAINT_PAGE_QUERY_ = '?page=' + (fileMap[page] ? page : 'wrapper') + (template.reqId ? '&req=' + template.reqId : ''); // Maintenance.gs: where "Reload" goes
   return template.evaluate()
     .setTitle(titleMap[page] || 'ICF Tool')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -584,6 +585,7 @@ function include(name) {
   if (name === 'auth') {
     html = HtmlService.createHtmlOutputFromFile('loading').getContent() + html; // loading screen (29 Dec 2026); first, the sign-in code uses it
     try { html += HtmlService.createHtmlOutputFromFile('refresh_spinner').getContent(); } catch (e) { /* page still works without it */ }
+    html += maintPageHtml_(); // maintenance warning, screen and reload prompt (29 Dec 2026, Maintenance.gs)
   }
   return html;
 }
@@ -3264,6 +3266,9 @@ function apiMap_() {
     getDashboardData:       { fn: getDashboardData_,       roles: DIR },
     getAllLineItems:        { fn: getAllLineItems_,        roles: DIR }
   };
+  // Maintenance mode (29 Dec 2026) -- Maintenance.gs.
+  var extraMt = maintenanceApiMap_();
+  for (var kMt in extraMt) map[kMt] = extraMt[kMt];
   // Owner dashboard beta (Oct 2026) -- defined in Dashboard.gs.
   if (typeof dashboardBetaApiMap_ === 'function') {
     var extraD = dashboardBetaApiMap_();
@@ -3379,7 +3384,7 @@ function apiMap_() {
 }
 
 /** The one entry point the pages call. See HOW IT'S ENFORCED above. */
-function callApi(token, fnName, args) {
+function callApi(token, fnName, args, pageRev) {
   var staff = requireSession_(token);
   var entry = apiMap_()[fnName];
   if (!entry) throw new Error('Unknown action: ' + fnName);
@@ -3389,6 +3394,7 @@ function callApi(token, fnName, args) {
   if (entry.directorOnly && staff.role !== 'Director') {
     throw new Error('Only a Director can do this.');
   }
+  var busyKey = maintEnter_(staff, fnName, pageRev); // refuses during maintenance; marks a save as running (Maintenance.gs)
   CURRENT_STAFF_ = staff;
   CURRENT_ON_BEHALF_ = '';
   try {
@@ -3409,6 +3415,7 @@ function callApi(token, fnName, args) {
   } finally {
     CURRENT_STAFF_ = null;
     CURRENT_ON_BEHALF_ = '';
+    maintLeave_(busyKey);
   }
 }
 
@@ -3463,6 +3470,7 @@ function staffLogin(staffCode, pin, page) {
   var code = String(staffCode || '').trim().toUpperCase();
   pin = String(pin || '').trim();
   if (!code || !pin) throw new Error('Enter your staff code and PIN.');
+  maintAssertOpen_(code); // during maintenance only the Admin who started it and the test logins get in
 
   var cache = CacheService.getScriptCache();
   var failKey = 'fail_' + code;
@@ -3519,6 +3527,7 @@ function staffLogout(token) {
 
 function changeMyPin(token, currentPin, newPin) {
   var staff = requireSession_(token);
+  maintAssertOpen_(staff.code);
   currentPin = String(currentPin || '').trim();
   newPin = String(newPin || '').trim();
   var props = PropertiesService.getScriptProperties();
@@ -3705,6 +3714,7 @@ function onOpen() {
     .addItem('Delete test entries ("Test Customer ...")', 'deleteTestEntries')
     .addItem('Delete rental test entries ("Test Customer ...")', 'deleteRentalTestEntries')
     .addItem('Sign everyone out', 'signEveryoneOut')
+    .addItem('End maintenance', 'endMaintenanceFromMenu')
     .addToUi();
 }
 
@@ -4842,8 +4852,11 @@ function checkApprovalAlerts() {
   var cfg = getAlertSettings_();
   var now = Date.now();
   if (!isOfficeOpen_(now, cfg)) return;
+  // Maintenance (29 Dec 2026): skip this run; the next one after it ends catches up. Marker first, as in Maintenance.gs.
+  var busyKey = maintMark_('alert check', 'SYSTEM');
+  if (maintState_().phase === 'on') { maintLeave_(busyKey); return; }
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) return; // another check still running -- the next one will catch up
+  if (!lock.tryLock(30000)) { maintLeave_(busyKey); return; } // another check still running -- the next one will catch up
   try {
     var staffMap = getStaffMap_(true);
     var first = staffMap[cfg.firstApprover] || null;
@@ -4938,6 +4951,7 @@ function checkApprovalAlerts() {
     return sent;
   } finally {
     lock.releaseLock();
+    maintLeave_(busyKey);
   }
 }
 
