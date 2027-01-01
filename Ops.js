@@ -1242,7 +1242,6 @@ function setupOpsLogin() {
 function opsApiMap_() {
   var OPS = ['Ops'];
   return {
-    getOpsQueue:      { fn: getOpsQueue_,      roles: OPS },
     getOpsOrder:      { fn: getOpsOrder_,      roles: OPS },
     acknowledgeOrder: { fn: acknowledgeOrder_, roles: OPS, log: 'Acknowledged & picked up' },
     requestGatePass:  { fn: requestGatePass_,  roles: OPS, log: 'Requested gate pass' },
@@ -1253,7 +1252,6 @@ function opsApiMap_() {
     creCustomerSaysPaid: { fn: creCustomerSaysPaid_, roles: ['CRE'], log: 'Customer says paid' },
     creProceedWithoutPayment: { fn: creProceedWithoutPayment_, roles: ['CRE'], log: 'Asked admin: dispatch without full payment' },
     withdrawMyRequest:{ fn: withdrawMyRequest_, roles: OPS, log: 'Withdrew request' },
-    getGatePassQueue: { fn: getGatePassQueue_, roles: ['Accounts'] },
     setStandbyDirect: { fn: setStandbyDirect_, roles: ['Director'], log: 'Put order on standby directly' }
   };
 }

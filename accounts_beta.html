@@ -4,13 +4,10 @@
   <base target="_top">
   <script>try { if (localStorage.getItem('icf_cre_beta_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
   <!--
-    Accounts page -- new layout, BETA (Nov 2026). Opened with ?page=accounts-beta.
-    The classic Accounts page is untouched. This signs in as the Accounts page
-    (ICF_PAGE = 'accounts') and calls the same server functions with the same
-    role checks. Home is one "To do" queue (verify, payments in, gate passes,
+    Accounts page (Nov 2026). Opened with ?page=accounts. Home is one "To do" queue (verify, payments in, gate passes,
     refunds, admin replies, Flipkart payouts) built by getAccountsQueue
     (AccountsBeta.js); each line opens a drawer with its action. Styles are the
-    CRE beta's, copied so both pages look the same.
+    CRE page's, copied so both pages look the same.
   -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -130,7 +127,6 @@
     .brand-sep { color: var(--text-3); font-size: 18px; font-weight: 300; }
     .brand-user { display: flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; min-width: 0; }
     .brand-user span { overflow: hidden; text-overflow: ellipsis; }
-    .beta { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--leaf-ink); border: 1px solid rgba(155,203,74,0.45); }
     .role-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--text-2); border: 1px solid var(--border-2); text-transform: uppercase; }
     .top-spacer { flex: 1 1 auto; }
     .top-search { position: relative; width: 340px; max-width: 34vw; }
@@ -168,7 +164,7 @@
     #authNav { display: flex; flex-direction: column; gap: 2px; margin: 0; }
     #authNav a, #authNav span { display: block; padding: 7px 10px; border-radius: 6px; font-size: 13px; text-decoration: none; color: var(--text); background: none; font-weight: 500; }
     #authNav a:hover { background: var(--surface-2); }
-    #authNav span { display: none; } /* "CRE page" is the current page in auth.html's list -- the classic link above covers it */
+    #authNav span { display: none; } /* the current page */
     .top-admin { display: flex; gap: 8px; align-items: center; }
     .top-admin .auth-appr, .top-admin .auth-gate { height: 28px; font-size: 11.5px; border-radius: 14px; }
     .top-admin .auth-appr { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border-2); }
@@ -522,7 +518,7 @@
 </head>
 <body>
   <script>
-    window.ICF_PAGE = 'accounts'; // signs in as the Accounts page -- same role check and same data as the classic page
+    window.ICF_PAGE = 'accounts';
     (function () {
       function show(msg) {
         try {
@@ -599,7 +595,6 @@
       <span class="brand-name">ICF Tracker</span>
       <span class="brand-sep">/</span>
       <span class="brand-user"><span id="tbName">Accounts</span><span class="role-tag" id="tbRole">Accounts</span></span>
-      <span class="beta" title="New layout on trial. Same live data as the classic Accounts page.">BETA</span>
     </div>
     <div class="top-spacer"></div>
     <div class="top-admin" id="topAdmin"></div>
@@ -618,8 +613,6 @@
       <div class="menu-head"><b id="menuName">–</b><span id="menuRole"></span></div>
       <button class="menu-item" type="button" id="menuPin">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Change PIN</button>
-      <a class="menu-item" id="menuClassic" href="<?= ScriptApp.getService().getUrl() ?>?page=accounts" target="_top">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>Switch to classic Accounts page</a>
       <div id="menuAdmin" style="display:none;"><div class="menu-sep"></div><div class="menu-label">Pages</div><div id="menuAdminNav"></div></div>
       <div class="menu-sep"></div>
       <button class="menu-item" type="button" id="menuSignOut">
@@ -1184,7 +1177,7 @@
     }
 
 
-    // ----- Verify (same rules as the classic page) -----
+    // ----- Verify -----
     function verifyHtml(o) {
       var docs = o.docs || {};
       var h = '<div class="dr-sec-title">Verify the payment</div><div class="act-card amber">';

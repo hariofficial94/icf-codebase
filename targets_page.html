@@ -281,7 +281,7 @@
     if (wantOpen && e.detail && e.detail.team) rail.click();
     wantOpen = false;
   });
-  // ?open=targets, the link on the classic page's strip.
+  // ?page=cre-beta&open=targets: opens straight on this page.
   try { google.script.url.getLocation(function (loc) { if (!loc.parameter || loc.parameter.open !== 'targets') return; if (rail.style.display === 'none') wantOpen = true; else rail.click(); }); } catch (e) {}
   var rsT = null;
   window.addEventListener('resize', function () { if (!last || !view.classList.contains('show')) return; clearTimeout(rsT); rsT = setTimeout(function () { if (last) render(); }, 200); });

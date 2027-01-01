@@ -4,14 +4,11 @@
   <base target="_top">
   <script>try { if (localStorage.getItem('icf_cre_beta_theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
   <!--
-    Owner Dashboard -- new layout, BETA (Oct 2026). Opened with ?page=dashboard-beta.
-    A separate page: the classic dashboard (dashboard.html and its standby /
-    rental add-ons) is not touched. It signs in as the dashboard
-    (ICF_PAGE = 'dashboard', Directors and Admin) and reads the same server
-    functions -- getDashboardData, getAllLineItems, getStandbyDashboard,
-    getDirectorPanel -- plus getDashboardBetaInfo (Dashboard.gs) for the
+    Owner Dashboard (Oct 2026). Opened with ?page=dashboard, for Directors and
+    Admin. Reads getDashboardData, getAllLineItems, getStandbyDashboard,
+    getDirectorPanel, plus getDashboardBetaInfo (Dashboard.gs) for the
     department targets (Settings tab) and the office hours.
-    Read-only, except what the classic dashboard already allows: a Director's
+    Read-only, except a Director's
     standby / payment decisions, and putting an order on standby
     (standby_direct.html).
   -->
@@ -131,7 +128,6 @@
     .brand-sep { color: var(--text-3); font-size: 18px; font-weight: 300; }
     .brand-user { display: flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; min-width: 0; }
     .brand-user span { overflow: hidden; text-overflow: ellipsis; }
-    .beta { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--leaf-ink); border: 1px solid rgba(155,203,74,0.45); }
     .role-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--text-2); border: 1px solid var(--border-2); text-transform: uppercase; }
     .top-spacer { flex: 1 1 auto; }
     .top-search { position: relative; width: 340px; max-width: 34vw; }
@@ -169,7 +165,7 @@
     #authNav { display: flex; flex-direction: column; gap: 2px; margin: 0; }
     #authNav a, #authNav span { display: block; padding: 7px 10px; border-radius: 6px; font-size: 13px; text-decoration: none; color: var(--text); background: none; font-weight: 500; }
     #authNav a:hover { background: var(--surface-2); }
-    #authNav span { display: none; } /* "CRE page" is the current page in auth.html's list -- the classic link above covers it */
+    #authNav span { display: none; } /* the current page */
     .top-admin { display: flex; gap: 8px; align-items: center; }
     .top-admin .auth-appr, .top-admin .auth-gate { height: 28px; font-size: 11.5px; border-radius: 14px; }
     .top-admin .auth-appr { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border-2); }
@@ -592,7 +588,6 @@
       <span class="brand-name">ICF Dashboard</span>
       <span class="brand-sep">/</span>
       <span class="brand-user"><span id="tbName">Owner</span><span class="role-tag" id="tbRole">Director</span></span>
-      <span class="beta" title="New layout on trial. Same live data as the classic dashboard.">BETA</span>
     </div>
     <div class="top-spacer"></div>
     <div class="top-admin" id="topAdmin"></div>
@@ -607,8 +602,6 @@
       <div class="menu-head"><b id="menuName">–</b><span id="menuRole"></span></div>
       <a class="menu-item" id="menuSettings" href="<?= ScriptApp.getService().getUrl() ?>?page=settings" target="_top" style="display:none;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings &amp; targets</a>
-      <a class="menu-item" href="<?= ScriptApp.getService().getUrl() ?>?page=dashboard" target="_top">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>Switch to classic dashboard</a>
       <div id="menuAdmin"><div class="menu-sep"></div><div class="menu-label">Pages</div><div id="menuAdminNav"></div></div>
       <div class="menu-sep"></div>
       <button class="menu-item" type="button" id="menuPin">
@@ -659,6 +652,13 @@
           <span class="sec-note">Kept separate from everything above and below. Closed once Accounts matches them to Flipkart’s monthly payout.</span></div>
         <div class="fk-grid" id="fkGrid"></div>
         <div class="fk-note" id="fkNote"></div>
+      </div>
+
+      <!-- 2c. Rentals: filled by rental_dashboard.html -->
+      <div class="section" id="rnSection">
+        <div class="sec-head"><h2>Rentals <span class="live-tag">Live</span></h2>
+          <span class="sec-note">Kept separate from the sales figures. <a href="<?= ScriptApp.getService().getUrl() ?>?page=rental" target="_top" style="color:var(--leaf-ink);">Open Rentals</a></span></div>
+        <div class="empty" id="rnBox">Loading rentals…</div>
       </div>
 
       <!-- 3. Departments -- this and everything below draw when scrolled near (13 Nov 2026) -->
@@ -816,7 +816,7 @@
     function isDispatched(o) { return o.status === 'Gate-Verified' || o.status === 'Posted'; }
     function hasLeft(o) { return isDispatched(o) && !o.waitingAtGate; }
     function isDeliveredOrReturned(o) { return o.deliveryStatus === 'Delivered' || o.deliveryStatus === 'Returned'; }
-    // Open = still needs something: not delivered yet, or delivered but not fully paid (same rule as the classic dashboard).
+    // Open = still needs something: not delivered yet, or delivered but not fully paid.
     function isOpen(o) { return !(isDeliveredOrReturned(o) && o.balanceDue <= 0); }
 
     // ---------- Standby periods: time on standby is the customer's, so it comes out of every TAT ----------
@@ -2021,6 +2021,7 @@
   })();
   </script>
   <?!= include('standby_direct'); ?>
+  <?!= include('rental_dashboard'); ?>
   <?!= include('induction_dash'); ?>
 </body>
 </html>

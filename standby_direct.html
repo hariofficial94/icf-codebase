@@ -1,10 +1,10 @@
 <!--
   "Put an order on standby" for Admins and Directors (Oct 2026). Pulled in by
-  admin.html and dashboard.html as the LAST line before </body>.
+  admin.html and dashboard_beta.html as the LAST line before </body>.
     Admin page: one card under the page header.
     Dashboard: no card -- a "Standby" button on each eligible order in the
       tile pop-ups opens this form in a small pop-up
-      (window.ICF_OPEN_STANDBY(trackerId), called from dashboard.html).
+      (window.ICF_OPEN_STANDBY(trackerId), called from dashboard_beta.html).
   Shown only to an Admin or a Director. No request or approval step:
   the order goes on standby straight away (setStandbyDirect_ in Ops.gs);
   Ops, Accounts and the CRE are told. Self-contained styles, so it looks the

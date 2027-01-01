@@ -48,28 +48,27 @@
  * Standby" -- Accounts asks, an Admin approves (a Director past the limits),
  * and the time is kept out of the turnaround figures. Directors also get an
  * approvals panel on the dashboard and a Settings page (?page=settings, the
- * only page an Admin can't open). All of it lives in Standby.gs plus three
- * small include files (standby_accounts, standby_admin, standby_dashboard)
+ * only page an Admin can't open). All of it lives in Standby.gs plus two
+ * small include files (standby_admin, standby_direct)
  * and settings.html -- see the note at the top of Standby.gs.
  *
- * Old links (?page=verify, ?page=ops, ?page=delivery) still work and now route
- * to the combined Accounts page, since in practice only Sales and Accounts ever
- * touch this system -- there was no reason to keep those as separate pages.
+ * Old links (?page=verify, ?page=delivery) still work and open the Accounts
+ * page; the ?page=...-beta links from the new layouts' trial open the same page
+ * as the plain ones (see doGet).
  *
  * OWNERSHIP CHANGE: Delivery Status updates used to be an Accounts action.
  * That responsibility now belongs to the CRE -- once Accounts hands an order
  * off with a Gate Pass (Status = "Gate-Verified"), it's the CRE's job to track
  * it through to Delivered/Returned, since they're the one in touch with the
- * customer. Accounts' "Needs Action" list (getPendingOrders) no longer
+ * customer. Accounts' list no longer
  * includes Gate-Verified orders; the CRE's own list (getCREActionItems) does.
  *
  * SETUP (one-time):
  *   1. Open the "ICF - Order Tracker" Google Sheet.
  *   2. Extensions > Apps Script.
  *   3. Replace Code.gs with this file.
- *   4. Keep FOUR html files, named exactly: index, accounts, dashboard, auth
- *      (Apps Script adds .html automatically -- type only the name shown).
- *      Delete the old verify / ops / delivery files if present -- no longer used.
+ *   4. Keep every .html file in the project under its own name (Apps Script adds
+ *      .html automatically). doGet lists the pages; the rest are include files.
  *   5. Add the new column(s) to the tracker sheet's header row (see the
  *      column layout note below) BEFORE using any of these tools.
  *   6. Deploy > New deployment > Web app. Execute as: Me. Access: as appropriate.
@@ -530,24 +529,25 @@ function getOrderLineItems_(trackerId) {
 // ---------------- ROUTER ----------------
 function doGet(e) {
   var page = (e && e.parameter && e.parameter.page) || 'wrapper';
-  // Old page names all fold into the single combined Accounts page.
+  // The new layouts are the only ones since Jan 2027. Every old address (and the
+  // ?page=...-beta ones from the trial) opens them, so no link or bookmark breaks.
   var fileMap = {
-    wrapper: 'index',
-    accounts: 'accounts',
-    verify: 'accounts',
-    ops: 'ops',          // Ops login (Oct 2026) -- was an old alias for Accounts
-    delivery: 'accounts',
-    dashboard: 'dashboard',
+    wrapper: 'cre_beta',
+    accounts: 'accounts_beta',
+    verify: 'accounts_beta',
+    delivery: 'accounts_beta',
+    ops: 'ops_beta',     // Ops login (Oct 2026) -- was an old alias for Accounts
+    dashboard: 'dashboard_beta',
     admin: 'admin',
     settings: 'settings',
     gate: 'gate',        // Gate login (Oct 2026) -- Sanju marks vehicles out
-    'dashboard-beta': 'dashboard_beta', // Owner dashboard, new layout on trial (Oct 2026) -- the classic dashboard is untouched
-    'ops-beta': 'ops_beta', // Operations page, new layout on trial (14 Nov 2026) -- Flipkart lane on top; the classic Ops page is untouched
-    'cre-beta': 'cre_beta', // CRE page, new layout on trial (Oct 2026) -- a separate file; the classic CRE page is untouched
-    'accounts-beta': 'accounts_beta', // Accounts page, new layout on trial (13 Nov 2026) -- the classic Accounts page is untouched
+    'cre-beta': 'cre_beta',
+    'accounts-beta': 'accounts_beta',
+    'dashboard-beta': 'dashboard_beta',
+    'ops-beta': 'ops_beta',
     rental: 'rental'     // Rentals (Oct 2026) -- one page for CRE, Accounts, Ops and Ananthu; see Rental.js
   };
-  var file = fileMap[page] || 'index';
+  var file = fileMap[page] || 'cre_beta';
   var titleMap = {
     wrapper: 'ICF Internal PO Generator',
     accounts: 'ICF Accounts',
@@ -558,10 +558,10 @@ function doGet(e) {
     admin: 'ICF Admin',
     settings: 'ICF Settings',
     gate: 'ICF Gate',
-    'cre-beta': 'ICF CRE (Beta)',
-    'accounts-beta': 'ICF Accounts (Beta)',
-    'dashboard-beta': 'ICF Dashboard (Beta)',
-    'ops-beta': 'ICF Operations (Beta)',
+    'cre-beta': 'ICF Internal PO Generator',
+    'accounts-beta': 'ICF Accounts',
+    'dashboard-beta': 'ICF Dashboard',
+    'ops-beta': 'ICF Operations',
     rental: 'ICF Rentals'
   };
   // Evaluated as a template (not a plain file) so each page can pull in the
@@ -1564,87 +1564,6 @@ function poCrePhone_(creName) {
 }
 
 // ================================================================
-// PENDING ORDERS PANEL (Accounts page -- "Needs Action")
-// ================================================================
-/**
- * Shared column-read + status-filter logic behind getNewEnquiries and
- * getPendingOrders -- both want the same {trackerId, institution, status,
- * priority} shape, just filtered to a different set of Status values, so
- * this is the one place that reads the sheet for either of them.
- */
-function getOrdersByStatuses_(statuses, excludeFn) {
-  var sheet = getSheet();
-  var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
-
-  var idCol = getHeaderIndex('Tracker ID');
-  var instCol = getHeaderIndex('Institution / Customer');
-  var statusCol = getHeaderIndex('Status');
-  var priorityCol = getHeaderIndex('Priority Level');
-  var dispatchCol = getHeaderIndex('Dispatch Type');
-
-  var numRows = lastRow - 1;
-  var idVals = sheet.getRange(2, idCol, numRows, 1).getValues();
-  var instVals = sheet.getRange(2, instCol, numRows, 1).getValues();
-  var statusVals = sheet.getRange(2, statusCol, numRows, 1).getValues();
-  var priorityVals = sheet.getRange(2, priorityCol, numRows, 1).getValues();
-  var dispatchVals = sheet.getRange(2, dispatchCol, numRows, 1).getValues();
-
-  var results = [];
-  for (var i = numRows - 1; i >= 0; i--) { // most recently added first
-    var status = statusVals[i][0];
-    if (statuses.indexOf(status) === -1) continue;
-    var item = {
-      trackerId: idVals[i][0],
-      institution: instVals[i][0],
-      status: status,
-      priority: priorityVals[i][0] || 'Normal',
-      dispatchType: normalizeDispatchType_(dispatchVals[i][0])
-    };
-    if (excludeFn && excludeFn(item)) continue;
-    results.push(item);
-    if (results.length >= 50) break;
-  }
-  return results;
-}
-
-/**
- * Returns orders at Status = "Logged" -- freshly submitted at intake and not
- * yet looked at by Accounts at all. Split out into its own pane (separate
- * from getPendingOrders, which used to include these) specifically so a
- * brand-new enquiry doesn't visually blend into orders that are already
- * several stages further along (Vehicle Confirmed, etc.) -- the first thing
- * anyone should notice on this page is "something just landed and needs a
- * first look," not have it sit unnoticed in a list sorted by recency
- * alongside unrelated older-but-still-open orders.
- *
- * Same cap and reasoning as getPendingOrders -- see that function.
- */
-function getNewEnquiries_() {
-  return getOrdersByStatuses_(['Logged']);
-}
-
-/**
- * Returns orders needing further action from Accounts, once the initial
- * verification is behind them -- pickup/vehicle, site-readiness hold,
- * dispatch. Deliberately excludes "Logged" (see getNewEnquiries, its own
- * pane) and "Gate-Verified" (once a Gate Pass is issued, delivery-status
- * follow-up is the CRE's job -- see getCREActionItems -- not Accounts').
- *
- * Capped at 50 (generous headroom above what the UI shows) rather than a
- * tight number -- the client only ever renders the first 5 in the sidebar
- * itself and puts the rest behind a "Show all" popup, so this cap just
- * bounds worst-case payload size, not what the user can see.
- */
-function getPendingOrders_() {
-  // Ops login (Oct 2026): orders at "Sent to Ops" and "Site Not Ready" are
-  // Ops' to move now (Operations page) -- Accounts only sees what needs
-  // Accounts: a courier order held for its balance, and gate passes Ops has
-  // requested ("Vehicle Confirmed").
-  return getOrdersByStatuses_([STATUS_HOLD_BALANCE, 'Vehicle Confirmed']);
-}
-
-// ================================================================
 // CRE ACTION PANEL (Wrapper PO page -- "Needs Action")
 // ================================================================
 /**
@@ -1659,7 +1578,7 @@ function getPendingOrders_() {
  * customer soon, both to confirm delivery and (often the same call) chase
  * any outstanding balance.
  *
- * Capped at 50 for the same reason as getPendingOrders -- the sidebar only
+ * Capped at 50 to bound the payload -- the sidebar only
  * shows the first 5, with the rest reachable via the "Show all" popup.
  */
 /**
@@ -1989,9 +1908,8 @@ function getPendingPayments_() {
 // ================================================================
 /**
  * True totals for the small stat strip at the top of the Accounts page --
- * deliberately NOT derived from getNewEnquiries/getPendingOrders/
- * getPendingPayments, which all cap at 50 rows for payload-size reasons
- * (see their own docs). These numbers need to be exact even past that cap,
+ * deliberately NOT derived from getPendingPayments, which caps at 50 rows
+ * for payload-size reasons (see its own docs). These numbers need to be exact even past that cap,
  * so this does its own single uncapped pass over the sheet instead.
  *
  * paymentsToday counts ORDERS with a payment event today (Last Payment
@@ -2944,7 +2862,7 @@ function submitPostalDispatch_(form) {
 /**
  * Returns one row per order, trimmed to the fields the dashboard needs, as a
  * flat array -- all aggregation (KPIs, funnel, trends, tables) happens
- * client-side in dashboard.html rather than here. That keeps this function
+ * client-side in dashboard_beta.html rather than here. That keeps this function
  * to a single read of the sheet (one getRange call for every column at
  * once, not one call per metric) and lets the dashboard re-slice the same
  * data by date range or filter without another round trip to the server.
@@ -2964,7 +2882,7 @@ function submitPostalDispatch_(form) {
  * doesn't fit this flat one-row-per-order shape. Product data reaches the
  * dashboard through the separate getAllLineItems_() below instead; the
  * client joins the two by Tracker ID (see renderProductTable in
- * dashboard.html) rather than this function trying to flatten them together.
+ * dashboard_beta.html) rather than this function trying to flatten them together.
  */
 function getDashboardData_() {
   var sheet = getSheet();
@@ -3034,7 +2952,7 @@ function getDashboardData_() {
       // Payment at dispatch (Oct 2026): hours the goods sat ready waiting for the customer's money
       // (finished holds + the one still running). Excluded from Ops' pickup-to-gate figure.
       payHoldHrs: (Number(r[C.payHoldH]) || 0) + ((r[C.payHoldFrom] instanceof Date) ? Math.max(0, (Date.now() - r[C.payHoldFrom].getTime()) / 3600000) : 0),
-      // Owner dashboard beta (Oct 2026) -- added fields; the classic dashboard doesn't read them.
+      // Owner dashboard beta (Oct 2026) -- added fields.
       payHoldFromDate: dashDate_(r[C.payHoldFrom]),
       gatePassIssuedDate: C.gpIssued >= 0 ? dashDate_(r[C.gpIssued]) : null,
       gateOutDate: C.gateOut >= 0 ? dashDate_(r[C.gateOut]) : null,
@@ -3059,7 +2977,7 @@ function getDashboardData_() {
 /**
  * Returns every row in the "Order Line Items" tab as a flat array --
  * { trackerId, product, quantity } per row -- for the Owner Dashboard's
- * product breakdown (renderProductTable in dashboard.html). Same approach
+ * product breakdown (renderProducts in dashboard_beta.html). Same approach
  * as getDashboardData: one full read, all aggregation (by period, by
  * product) happens client-side, joined to the order data there by Tracker
  * ID. Capped at 5000 rows -- line items run several-to-one against orders,
@@ -3238,12 +3156,8 @@ function apiMap_() {
     getOrderTimeline:       { fn: getOrderTimeline_,       roles: ANY },
     getOrderLineItems:      { fn: getOrderLineItems_,      roles: ['CRE', 'Accounts', 'Director', 'Ops'] },
     getPendingPayments:     { fn: getPendingPayments_,     roles: ['CRE', 'Accounts'] },
-    getPaymentNudges:       { fn: getPaymentNudges_,       roles: ['Accounts'] },
     setPaymentFollowUp:     { fn: setPaymentFollowUp_,     roles: ['CRE'], log: 'Set payment follow-up' },
     getVerificationHistory: { fn: getVerificationHistory_, roles: ['Accounts', 'Director'] },
-    getNewEnquiries:        { fn: getNewEnquiries_,        roles: ACC },
-    getPendingOrders:       { fn: getPendingOrders_,       roles: ACC },
-    getAccountsSummary:     { fn: getAccountsSummary_,     roles: ACC },
     submitVerification:     { fn: submitVerification_,     roles: ACC, log: 'Verified payment' },
     recordBalancePayment:   { fn: recordBalancePayment_,   roles: ACC, log: 'Recorded balance payment' },
     // Ops login (Oct 2026): pickup is now Ops' own Acknowledge button and the vehicle goes in with
@@ -3253,7 +3167,6 @@ function apiMap_() {
     submitDispatch:         { fn: submitDispatch_,         roles: ACC, log: 'Generated gate pass' },
     requestOrderAccess:     { fn: requestOrderAccess_,     roles: CRE, log: 'Requested order access' },
     requestPaymentException:{ fn: requestPaymentException_, roles: ACC, log: 'Requested payment exception' },
-    getPaymentApprovalsPanel:{ fn: getPaymentApprovalsPanel_, roles: ACC },
     getAccessApprovalsPanel:{ fn: getAccessApprovalsPanel_, roles: CRE },
     decidePaymentException: { fn: decidePaymentException_, roles: [], log: 'Decided payment exception' },
     getAdminData:           { fn: getAdminData_,           roles: [] },
@@ -5164,7 +5077,7 @@ function getMyOrders_() {
   var owners = readOrderOwners_(sheet, n);
   // Gate pass issued but the vehicle not marked out yet (Oct 2026, for the CRE beta page's
   // stages) -- same test the order lookup uses (gateWaitingFromValues_ in Gate.gs).
-  // An extra field only: the classic CRE page doesn't read it.
+  // An extra field only.
   var gateWait = null;
   try {
     if (typeof gateWaitingFromValues_ === 'function') {
