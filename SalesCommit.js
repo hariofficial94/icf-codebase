@@ -20,20 +20,25 @@
  * its own copy of a category's products, so regrouping later never changes what
  * counts towards a number already committed.
  *
+ * MINIMUM AND TARGET (1 Jan 2027): each category goes to a CRE with a minimum, the
+ * least the company expects in a month, and a target, what the CRE commits to as
+ * the month starts. The minimum is in the same unit as the target and never above
+ * it. It can be left empty. Next month's form starts with this month's minimums.
+ *
  * Each CRE sees their own part on the CRE page (sales_target_strip.html) and in
  * My performance. Selling other products is fine and counts towards the
  * overall order value, not towards a category's number.
  *
  * TAB (created on first commit): Sales Commitments
  *   Month | Version | Head Code | Staff Code | Kind (Category/Overall) | Category |
- *   Quantity | Order Value | Collection | Committed By | Committed At | Products
+ *   Quantity | Order Value | Collection | Committed By | Committed At | Products | Minimum
  *   Products = what is in the category, one per line. A row of the older kind
  *   "Product" has none and is read as a category of that one product.
  *
  * Quantity = pieces, not orders: an order for 25 toilets counts as 25.
  */
 var SC_SHEET = 'Sales Commitments';
-var SC_HEADERS = ['Month', 'Version', 'Head Code', 'Staff Code', 'Kind', 'Category', 'Quantity', 'Order Value', 'Collection', 'Committed By', 'Committed At', 'Products'];
+var SC_HEADERS = ['Month', 'Version', 'Head Code', 'Staff Code', 'Kind', 'Category', 'Quantity', 'Order Value', 'Collection', 'Committed By', 'Committed At', 'Products', 'Minimum'];
 var SC_MAX_LINES = 400;
 
 function scRead_() {
@@ -41,7 +46,7 @@ function scRead_() {
   return stRows_(SC_SHEET, SC_HEADERS.length).map(function (r) {
     return { month: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM') : String(r[0] || '').trim(), version: Number(r[1]) || 0,
       head: stCode_(r[2]), code: stCode_(r[3]), kind: String(r[4] || ''), name: String(r[5] || '').trim(), items: scItems_(r[11] || r[5]),
-      qty: Number(r[6]) || 0, value: Number(r[7]) || 0, collect: Number(r[8]) || 0, by: String(r[9] || ''), atMs: cdMs_(r[10]) };
+      qty: Number(r[6]) || 0, value: Number(r[7]) || 0, collect: Number(r[8]) || 0, min: Number(r[12]) || 0, by: String(r[9] || ''), atMs: cdMs_(r[10]) };
   });
 }
 
@@ -55,7 +60,7 @@ function scVersion_(rows, head, month, version) {
   if (!v || !mine.length) return null;
   var out = { month: month, version: v, by: mine[0].by, atMs: mine[0].atMs, lines: [], overall: {} };
   mine.forEach(function (r) {
-    if (r.kind !== 'Overall') out.lines.push({ code: r.code, name: r.name, items: r.items, qty: r.qty, value: r.value });
+    if (r.kind !== 'Overall') out.lines.push({ code: r.code, name: r.name, items: r.items, qty: r.qty, value: r.value, min: r.min });
     else out.overall[r.code] = { value: r.value, collect: r.collect };
   });
   return out;
@@ -113,7 +118,7 @@ function scDirectors_(staffMap) {
 
 /**
  * The head commits a month. form = { month, baseVersion,
- *   lines: [{ staffCode, category, qty, value }], overall: [{ staffCode, value, collect }] }
+ *   lines: [{ staffCode, category, qty, value, min }], overall: [{ staffCode, value, collect }] }
  * The whole commitment is sent each time; it becomes the next version.
  */
 function commitSalesTargets_(form) {
@@ -137,16 +142,20 @@ function commitSalesTargets_(form) {
       var q = String(l.qty === null || l.qty === undefined ? '' : l.qty).replace(/[,\s]/g, '');
       if (q !== '' && (!/^\d+$/.test(q) || Number(q) > 100000)) throw new Error('Enter the number of ' + name + ' for ' + staffMap[code].name + ' as a whole number.');
       var v = stAmount_(l.value, 'order value of ' + name + ' for ' + staffMap[code].name);
-      if (!Number(q) && !v) return;
+      var mn = stAmount_(l.min, 'minimum of ' + name + ' for ' + staffMap[code].name), goal = Number(q) || v;
+      if (!goal && !mn) return;
+      if (!goal) throw new Error('Enter the target of ' + name + ' for ' + staffMap[code].name + ', or leave the minimum empty too.');
+      if (Number(q) && mn && !/^\d+$/.test(String(l.min).replace(/[,\s]/g, ''))) throw new Error('Enter the minimum of ' + name + ' for ' + staffMap[code].name + ' as a whole number.');
+      if (mn > goal) throw new Error('The minimum of ' + name + ' for ' + staffMap[code].name + ' is more than the target.');
       var k = code + '|' + key + '|' + (Number(q) ? 'q' : 'v');
-      if (seen[k]) throw new Error(name + ' is in the list twice.');
+      if (seen[k]) throw new Error(name + ' is in the list twice for ' + staffMap[code].name + '. Put both numbers together in one row.');
       seen[k] = true;
       cat.items.forEach(function (p) { // one sale must not count twice
         var pk = spKey_(p);
         if (inCat[pk] && inCat[pk] !== name) throw new Error(p + ' is in both ' + inCat[pk] + ' and ' + name + '. A product can count towards one category only.');
         inCat[pk] = name;
       });
-      lines.push({ code: code, name: name, items: cat.items, qty: Number(q), value: Number(q) ? 0 : v });
+      lines.push({ code: code, name: name, items: cat.items, qty: Number(q), value: Number(q) ? 0 : v, min: mn });
     });
     (form.overall || []).forEach(function (o) {
       var code = who(o.staffCode);
@@ -160,11 +169,11 @@ function commitSalesTargets_(form) {
     if (before) scNoReduction_(before, lines, overall, codes, staffMap);
 
     var version = before ? before.version + 1 : 1, now = new Date(), by = stWho_();
-    var out = lines.map(function (l) { return [month, version, me.code, l.code, 'Category', l.name, l.qty || '', l.value || '', '', by, now, l.items.join('\n')]; })
-      .concat(overall.map(function (o) { return [month, version, me.code, o.code, 'Overall', '', '', o.value || '', o.collect || '', by, now, '']; }));
+    var out = lines.map(function (l) { return [month, version, me.code, l.code, 'Category', l.name, l.qty || '', l.value || '', '', by, now, l.items.join('\n'), l.min || '']; })
+      .concat(overall.map(function (o) { return [month, version, me.code, o.code, 'Overall', '', '', o.value || '', o.collect || '', by, now, '', '']; }));
     var sheet = stSheet_(SC_SHEET, SC_HEADERS), row = sheet.getLastRow() + 1;
     if (sheet.getMaxRows() < row + out.length - 1) sheet.insertRowsAfter(sheet.getMaxRows(), row + out.length - 1 - sheet.getMaxRows());
-    sheet.getRange(1, 1, 1, SC_HEADERS.length).setValues([SC_HEADERS]); // Products was added later
+    sheet.getRange(1, 1, 1, SC_HEADERS.length).setValues([SC_HEADERS]); // the last columns were added later
     sheet.getRange(row, 1, out.length, 1).setNumberFormat('@'); // or Sheets turns 2027-01 into a date
     sheet.getRange(row, 1, out.length, SC_HEADERS.length).setValues(out);
     SpreadsheetApp.flush();
@@ -187,7 +196,7 @@ function scNoReduction_(before, lines, overall, codes, staffMap) {
       if (!m[key]) m[key] = { label: label, money: money, by: {}, total: 0 };
       m[key].by[code] = (m[key].by[code] || 0) + n; m[key].total += n;
     }
-    ls.forEach(function (l) { add(spKey_(l.name) + (l.qty ? '|q' : '|v'), l.name, !l.qty, l.code, l.qty || l.value); });
+    ls.forEach(function (l) { add(spKey_(l.name) + (l.qty ? '|q' : '|v'), l.name, !l.qty, l.code, l.qty || l.value); add(spKey_(l.name) + '|min', 'minimum of ' + l.name, !l.qty, l.code, l.min); });
     os.forEach(function (o) { add('|value', 'overall order value', true, o.code, o.value); add('|collect', 'money collected', true, o.code, o.collect); });
     return m;
   }
@@ -204,7 +213,7 @@ function scNoReduction_(before, lines, overall, codes, staffMap) {
 }
 function scSame_(before, lines, overall) {
   function flat(ls, os) {
-    return ls.map(function (l) { return [l.code, spKey_(l.name), l.qty, l.value].join('|'); })
+    return ls.map(function (l) { return [l.code, spKey_(l.name), l.qty, l.value, l.min].join('|'); })
       .concat(os.map(function (o) { return [o.code, o.value, o.collect].join('|'); })).sort().join('\n');
   }
   return flat(before.lines, Object.keys(before.overall).map(function (c) { return { code: c, value: before.overall[c].value, collect: before.overall[c].collect }; })) === flat(lines, overall);
@@ -234,7 +243,8 @@ function scMail_(c, before, me, staffMap) {
     var opts = {
       to: to.map(function (s) { return s.email; }).join(','), subject: title + ' – ' + me.name,
       htmlBody: '<p><b>' + opsEsc_(me.name) + '</b> has ' + (c.version > 1 ? 'revised' : 'committed') + ' the sales numbers for <b>' + scMonthName_(c.month) + '</b>.</p>' +
-        '<p>The full list is attached as a PDF to print.</p><p style="color:#888;font-size:11px;">Automatic message from the ICF Order Tracker.</p>',
+        scHtml_(c, before, me, staffMap, true) +
+        '<p>The attached PDF also lists the products in each category, and can be printed and signed.</p><p style="color:#888;font-size:11px;">Automatic message from the ICF Order Tracker.</p>',
       attachments: [pdf]
     };
     if (/@/.test(staffMap[me.code].email)) opts.cc = staffMap[me.code].email;
@@ -246,8 +256,12 @@ function scMail_(c, before, me, staffMap) {
   }
 }
 
-/** The printed page. Rs. and not the rupee sign: the PDF converter's fonts may lack it. */
-function scHtml_(c, before, me, staffMap) {
+/**
+ * The printed page, or with brief the same numbers as tables for the email: four
+ * columns at most so it fits a phone, the number before a revision under the new one.
+ * Rs. and not the rupee sign: the PDF converter's fonts may lack it.
+ */
+function scHtml_(c, before, me, staffMap, brief) {
   var e = opsEsc_, tz = Session.getScriptTimeZone();
   var codes = [me.code].concat(stTeamOf_(me.code, staffMap));
   c.lines.map(function (l) { return l.code; }).concat(Object.keys(c.overall)).forEach(function (k) { if (codes.indexOf(k) === -1) codes.push(k); }); // left the team since
@@ -258,26 +272,49 @@ function scHtml_(c, before, me, staffMap) {
   var people = codes.map(function (k) { return '<th ' + thn + '>' + e(nameOf(k)) + '</th>'; }).join('');
   var extra = before ? '<th ' + thn + '>Total before</th>' : '';
 
-  function group(lines) {
-    var g = {}, order = [];
-    lines.forEach(function (l) {
-      var k = spKey_(l.name) + (l.qty ? '|q' : '|v');
-      if (!g[k]) { g[k] = { name: l.name, items: l.items, isQty: !!l.qty, by: {}, total: 0 }; order.push(k); }
-      g[k].by[l.code] = (g[k].by[l.code] || 0) + (l.qty || l.value); g[k].total += l.qty || l.value;
-    });
-    return { g: g, order: order };
-  }
-  var now = group(c.lines), was = group(before ? before.lines : []);
-  was.order.forEach(function (k) { if (!now.g[k]) { now.g[k] = { name: was.g[k].name, items: was.g[k].items, isQty: was.g[k].isQty, by: {}, total: 0 }; now.order.push(k); } });
-  var pieces = {}, all = 0;
-  c.lines.forEach(function (l) { pieces[l.code] = (pieces[l.code] || 0) + l.qty; all += l.qty; });
-  var rows = now.order.map(function (k) {
-    var r = now.g[k], f = function (n) { return r.isQty ? (n ? String(n) : '–') : rs(n); };
-    return '<tr><td style="' + td + '">' + e(r.name) + (r.items.length > 1 || spKey_(r.items[0]) !== spKey_(r.name) ? '<div style="font-size:10px;color:#444;">' + e(r.items.join(', ')) + '</div>' : '') + '</td>' + codes.map(function (x) { return '<td style="' + num + '">' + f(r.by[x]) + '</td>'; }).join('') +
-      '<td style="' + num + 'font-weight:bold;">' + (r.total ? f(r.total) : 'Removed') + '</td>' + (before ? '<td style="' + num + '">' + (was.g[k] ? f(was.g[k].total) : '–') + '</td>' : '') + '</tr>';
+  // One row per category and person: what's committed now, and the target before a revision.
+  function keyOf(l) { return spKey_(l.name) + (l.qty ? '|q|' : '|v|') + l.code; }
+  function amt(l, n) { return !n ? '–' : l.qty ? Number(n).toLocaleString('en-IN') : rs(n); }
+  var was = {}, seen = {};
+  (before ? before.lines : []).forEach(function (l) { was[keyOf(l)] = l; });
+  var list = c.lines.map(function (l) { seen[keyOf(l)] = true; return { l: l, now: l, was: was[keyOf(l)] }; });
+  Object.keys(was).forEach(function (k) { if (!seen[k]) list.push({ l: was[k], now: null, was: was[k] }); }); // taken over by someone else
+  var order = [];
+  list.forEach(function (x) { var k = spKey_(x.l.name); if (order.indexOf(k) === -1) order.push(k); });
+  list.sort(function (a, b) { return order.indexOf(spKey_(a.l.name)) - order.indexOf(spKey_(b.l.name)) || codes.indexOf(a.l.code) - codes.indexOf(b.l.code); });
+  function sumOf(x, code, f) { return (x ? x.lines : []).reduce(function (t, l) { return t + (l.qty && (!code || l.code === code) ? l[f] : 0); }, 0); }
+  var rows = list.map(function (x) {
+    var l = x.l, one = l.items.length === 1 && spKey_(l.items[0]) === spKey_(l.name);
+    return '<tr><td style="' + td + '">' + e(l.name) + (one ? '' : '<div style="font-size:10px;color:#444;">' + e(l.items.join(', ')) + '</div>') + '</td><td style="' + td + '">' + e(nameOf(l.code)) + '</td>' +
+      '<td style="' + num + '">' + amt(l, x.now && x.now.min) + '</td><td style="' + num + 'font-weight:bold;">' + amt(l, x.now && (l.qty ? x.now.qty : x.now.value)) + '</td>' +
+      (before ? '<td style="' + num + '">' + amt(l, x.was && x.was.min) + '</td><td style="' + num + '">' + amt(l, x.was && (l.qty ? x.was.qty : x.was.value)) + '</td>' : '') + '</tr>';
   }).join('');
-  if (all) rows += '<tr><td style="' + td + 'font-weight:bold;">Total pieces</td>' + codes.map(function (x) { return '<td style="' + num + 'font-weight:bold;">' + (pieces[x] || '–') + '</td>'; }).join('') +
-    '<td style="' + num + 'font-weight:bold;">' + all + '</td>' + (before ? '<td style="' + num + '">' + (before.lines.reduce(function (s, l) { return s + l.qty; }, 0) || '–') + '</td>' : '') + '</tr>';
+  if (sumOf(c, '', 'qty')) {
+    var tot = function (n) { return '<td style="' + num + 'font-weight:bold;">' + (n ? n.toLocaleString('en-IN') : '–') + '</td>'; };
+    var line = function (label, code) { return '<tr><td colspan="2" style="' + td + 'font-weight:bold;">' + e(label) + '</td>' + tot(sumOf(c, code, 'min')) + tot(sumOf(c, code, 'qty')) + (before ? tot(sumOf(before, code, 'min')) + tot(sumOf(before, code, 'qty')) : '') + '</tr>'; };
+    rows += codes.filter(function (k) { return sumOf(c, k, 'qty') || sumOf(before, k, 'qty'); }).map(function (k) { return line('Pieces, ' + nameOf(k), k); }).join('') + line('Total pieces', '');
+  }
+
+  if (brief) {
+    var cell = function (now, was, bold) { // both already written out
+      return '<td style="' + num + 'white-space:nowrap;">' + (bold ? '<b>' + now + '</b>' : now) + (before && now !== was ? '<div style="font-size:11px;color:#666;">' + (was === '–' ? 'new' : 'was ' + was) + '</div>' : '') + '</td>';
+    };
+    var pcs = function (n) { return n ? n.toLocaleString('en-IN') : '–'; };
+    var head = function (labels) { return labels.map(function (l, i) { return '<th ' + (i > labels.length - 3 ? thn : th) + '>' + l + '</th>'; }).join(''); };
+    var body = list.map(function (x) {
+      var l = x.l, goal = l.qty ? 'qty' : 'value';
+      return '<tr><td style="' + td + '">' + e(l.name) + '</td><td style="' + td + '">' + e(nameOf(l.code)) + '</td>' +
+        cell(amt(l, x.now && x.now.min), amt(l, x.was && x.was.min)) + cell(amt(l, x.now && x.now[goal]), amt(l, x.was && x.was[goal]), true) + '</tr>';
+    }).join('');
+    if (sumOf(c, '', 'qty')) body += '<tr><td colspan="2" style="' + td + '"><b>Total pieces</b></td>' + cell(pcs(sumOf(c, '', 'min')), pcs(sumOf(before, '', 'min')), true) + cell(pcs(sumOf(c, '', 'qty')), pcs(sumOf(before, '', 'qty')), true) + '</tr>';
+    var of = function (x, k, key) { return rs(x && x.overall[k] && x.overall[k][key]); }, tn = scTeamTotal_(c), tb = scTeamTotal_(before);
+    var amounts = codes.filter(function (k) { return ['value', 'collect'].some(function (f) { return of(c, k, f) !== '–' || of(before, k, f) !== '–'; }); }).map(function (k) {
+      return '<tr><td style="' + td + '">' + e(nameOf(k)) + '</td>' + cell(of(c, k, 'value'), of(before, k, 'value')) + cell(of(c, k, 'collect'), of(before, k, 'collect')) + '</tr>';
+    }).join('');
+    if (amounts) amounts += '<tr><td style="' + td + '"><b>Team total</b></td>' + cell(rs(tn && tn.value), rs(tb && tb.value), true) + cell(rs(tn && tn.collect), rs(tb && tb.collect), true) + '</tr>';
+    return '<div style="max-width:560px;font-family:Arial,sans-serif;font-size:13px;">' + (body ? table(head(['Category', 'Sales person', 'Minimum', 'Target']), body) : '') +
+      (amounts ? table(head(['Overall', 'Order value', 'Money collected']), amounts) : '') + '</div>';
+  }
 
   function money(label, key) {
     var t = scTeamTotal_(c), b = scTeamTotal_(before);
@@ -290,7 +327,7 @@ function scHtml_(c, before, me, staffMap) {
     '<h2 style="margin:0;">INDIAN CENTRIFUGE ENGINEERING SOLUTIONS PVT LTD</h2>' +
     '<h3 style="margin:4px 0 10px;">SALES COMMITMENT &nbsp; ' + e(scMonthName_(c.month)) + (c.version > 1 ? ' &nbsp; (REVISION ' + (c.version - 1) + ')' : '') + '</h3>' +
     '<p style="margin:0 0 14px;">Committed by <b>' + e(me.name) + '</b> on ' + Utilities.formatDate(new Date(c.atMs), tz, 'dd-MMM-yyyy, hh:mm a') + '</p>' +
-    (rows ? '<b>Product categories</b><div style="margin-top:2px;">Any mix of the products listed under a category counts towards its number.</div>' + table('<th ' + th + '>Category</th>' + people + '<th ' + thn + '>Team total</th>' + extra, rows) : '') +
+    (rows ? '<b>Product categories</b><div style="margin-top:2px;">Any mix of the products listed under a category counts towards its number.</div>' + table('<th ' + th + '>Category</th><th ' + th + '>Sales person</th><th ' + thn + '>Minimum</th><th ' + thn + '>Target</th>' + (before ? '<th ' + thn + '>Minimum before</th><th ' + thn + '>Target before</th>' : ''), rows) : '') +
     (overall ? '<b>Overall</b>' + table('<th ' + th + '></th>' + people + '<th ' + thn + '>Team total</th>' + extra, overall) : '') +
     '<b>Notes</b><div style="border:1px solid #999;height:110px;margin:6px 0 40px;"></div>' +
     '<table style="width:100%;"><tr><td>Sales head: ' + e(me.name) + ' ____________________</td><td style="text-align:right;">Director: ____________________</td></tr></table>' +

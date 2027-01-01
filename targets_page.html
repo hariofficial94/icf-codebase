@@ -31,6 +31,7 @@
   .tp-gap { background: color-mix(in srgb, var(--c) 20%, var(--surface)); } .tp-done { background: var(--c); transition: width .4s ease; }
   .tp-done.part { box-shadow: 2px 0 0 var(--surface); }
   .tp-tgt { position: absolute; top: 0; bottom: 0; border-left: 1.5px dashed var(--text-2); }
+  .tp-min { position: absolute; top: -5px; width: 12px; margin-left: -6px; text-align: center; font-size: 10px; line-height: 12px; color: var(--text); } .tp-k { font-size: 10px; color: var(--text); }
   .tp-pace { position: absolute; top: 3px; height: 24px; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
   .tp-row .d { font-size: 13px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; } .tp-row .d small { display: block; font-weight: 400; font-size: 12px; color: var(--text-2); }
   .tp-svg { display: block; width: 100%; margin-top: 6px; } .tp-svg text { font-size: 11px; fill: var(--text-2); font-variant-numeric: tabular-nums; } .tp-svg .grid { stroke: var(--border); }
@@ -81,27 +82,38 @@
     if (key === 'value' || key === 'collect') return p.goal[key];
     return add(p.lines.map(function (l) { return key === 'pieces' ? l.qty : l.qty ? 0 : l.value; }));
   }
-  /** { goal, done, daily } of one metric for some people together. */
+  function shortOf(l) { return Math.max(0, l.min - (l.qty ? l.doneQty : l.doneValue)); }
+  /** { goal, done, daily, mins: how many minimums, short: missing to them, below: which } of one metric for some people together. */
   function total(people, key) {
     var daily = last.people[0].daily[key].map(function (_, i) { return add(people.map(function (p) { return p.daily[key][i]; })); });
-    return { goal: add(people.map(function (p) { return goalOf(p, key); })), done: add(daily), daily: daily };
+    var t = { goal: add(people.map(function (p) { return goalOf(p, key); })), done: add(daily), daily: daily, mins: 0, short: 0, below: [] };
+    // Minimums are met category by category: plenty of Eco doesn't make up for too little Premium.
+    people.forEach(function (p) {
+      p.lines.forEach(function (l) {
+        if (!l.min || key !== (l.qty ? 'pieces' : 'pvalue')) return;
+        var s = shortOf(l); t.mins++; t.short += s;
+        if (s) t.below.push({ who: p.name, name: l.name, short: s });
+      });
+    });
+    return t;
   }
   function shown() { return who ? last.people.filter(function (p) { return p.code === who; }) : last.people; }
   function paceOf(goal) { return goal * last.daysDone / last.days; }
 
   // ---------------- bars ----------------
-  /** rows = [{ name, done, goal, money, c, sum, tip }] */
+  function minText(r) { var f = fmt(r.money); return r.short ? f(r.short) + ' more to the minimum of ' + f(r.min) : '✓ Minimum of ' + f(r.min) + ' reached'; }
+  /** rows = [{ name, done, goal, money, c, sum, tip, min, short, minText }] */
   function barsHtml(rows) {
     var top = Math.min(1.5, rows.reduce(function (m, r) { return Math.max(m, r.done / r.goal); }, 1)) * 1.02, pace = last.current && last.daysDone ? last.daysDone / last.days : 0;
     function at(share) { return (Math.min(share, top) / top * 100).toFixed(2) + '%'; }
     return '<div class="tp-legend"><span><i style="background:' + rows[0].c + '"></i>Achieved</span><span><i style="background:color-mix(in srgb, ' + rows[0].c + ' 20%, var(--surface))"></i>Still to go</span>' +
-      '<span><i class="v tgt"></i>Target</span>' + (pace ? '<span><i class="v pace"></i>Where an even pace would be by now</span>' : '') + '</div><div class="tp-rows">' +
+      '<span><i class="v tgt"></i>Target</span>' + (rows.some(function (r) { return r.min; }) ? '<span><b class="tp-k">▼</b>Minimum</span>' : '') + (pace ? '<span><i class="v pace"></i>Where an even pace would be by now</span>' : '') + '</div><div class="tp-rows">' +
       rows.map(function (r, i) {
         var f = fmt(r.money), share = r.done / r.goal, met = r.done >= r.goal, gap = Math.abs(r.goal - r.done), word = met ? (gap ? f(gap) + ' over' : 'Target met') : f(gap) + ' to go';
-        return '<div class="tp-row' + (r.sum ? ' sum' : '') + '" style="--c:' + r.c + '" tabindex="0" data-i="' + i + '" aria-label="' + esc(r.name + ': ' + f(r.done) + ' of ' + f(r.goal) + ', ' + word) + '">' +
-          '<div class="n">' + esc(r.name) + '<small>' + f(r.done) + ' of ' + f(r.goal) + '</small></div>' +
+        return '<div class="tp-row' + (r.sum ? ' sum' : '') + '" style="--c:' + r.c + '" tabindex="0" data-i="' + i + '" aria-label="' + esc(r.name + ': ' + f(r.done) + ' of ' + f(r.goal) + ', ' + word + (r.min ? ', ' + minText(r) : '')) + '">' +
+          '<div class="n">' + esc(r.name) + '<small>' + f(r.done) + ' of ' + f(r.goal) + '</small>' + (r.minText || r.min ? '<small>' + esc(r.minText || minText(r)) + '</small>' : '') + '</div>' +
           '<div class="tp-plot">' + (met ? '' : '<div class="tp-gap" style="width:' + at(1) + '"></div>') + (r.done ? '<div class="tp-done' + (met ? '' : ' part') + '" style="width:' + at(share) + '"></div>' : '') +
-            '<div class="tp-tgt" style="left:' + at(1) + '"></div>' + (pace ? '<div class="tp-pace" style="left:' + at(pace) + '"></div>' : '') + '</div>' +
+            '<div class="tp-tgt" style="left:' + at(1) + '"></div>' + (r.min ? '<div class="tp-min" style="left:' + at(r.min / r.goal) + '">▼</div>' : '') + (pace ? '<div class="tp-pace" style="left:' + at(pace) + '"></div>' : '') + '</div>' +
           '<div class="d">' + (met ? '✓ ' : '') + word + '<small>' + Math.floor(share * 100) + '% of target</small></div></div>';
       }).join('') + '</div><div class="pf-tip"></div>';
   }
@@ -110,7 +122,7 @@
     C.each(card.querySelectorAll('.tp-row'), function (el) {
       var r = rows[Number(el.getAttribute('data-i'))], f = fmt(r.money), pace = paceOf(r.goal), diff = r.done - pace;
       function open() {
-        tip.innerHTML = '<b>' + esc(r.name) + '</b><br>Achieved ' + f(r.done) + '<br>Target ' + f(r.goal) + (last.current && last.daysDone ? '<br>Even pace by now ' + f(pace) + ' (' + f(Math.abs(diff)) + (diff >= 0 ? ' ahead)' : ' behind)') : '') +
+        tip.innerHTML = '<b>' + esc(r.name) + '</b><br>Achieved ' + f(r.done) + '<br>Target ' + f(r.goal) + (r.min ? '<br>' + minText(r) : '') + (last.current && last.daysDone ? '<br>Even pace by now ' + f(pace) + ' (' + f(Math.abs(diff)) + (diff >= 0 ? ' ahead)' : ' behind)') : '') +
           (r.tip || []).map(function (t) { return '<br>' + esc(t); }).join('');
         tip.style.display = 'block';
         var a = el.getBoundingClientRect(), b = card.getBoundingClientRect();
@@ -133,6 +145,13 @@
     else if (diff >= 0) { head = mine + ' ahead of pace'; sub = (Math.round(diff) ? f(diff) + ' more than an even pace would have by now.' : 'Right where an even pace would be.') + ' Keep it going.'; }
     else if (pct >= 80) { head = 'Nearly there'; sub = 'Only ' + f(togo) + ' left to reach the target.'; }
     else { head = f(togo) + ' to go'; sub = (!m.money && need <= 0.5 ? 'One every ' + Math.floor(1 / need) + ' days' : 'About ' + f(Math.ceil(need)) + ' a day') + ' from today reaches the target.'; }
+    if (t.mins && last.daysDone + last.current > 0) { // the minimum comes first, the target next
+      var where = t.below.slice(0, 3).map(function (b) { return esc(b.name) + (last.seesAll && !who ? ' (' + esc(b.who) + ')' : '') + ' ' + f(b.short); }).join(', ') + (t.below.length > 3 ? ' and ' + (t.below.length - 3) + ' more' : '');
+      if (t.short && last.current) { head = f(t.short) + ' more to reach the minimum'; sub = where + '. Then on to the target.'; }
+      else if (t.short) sub += ' ' + f(t.short) + ' short of the minimum: ' + where + '.';
+      else if (togo > 0 && last.current) { sub = (diff >= 0 ? 'Ahead of an even pace. ' : '') + sub.replace(' Keep it going.', ''); head = '✓ Minimum reached, ' + f(togo) + ' more to the target'; }
+      else if (togo > 0) sub += ' The minimum was reached.';
+    }
     function tile(l, v, d) { return '<div class="pf-kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>'; }
     var perDay = m.money ? short(Math.ceil(need), true) : num(Math.ceil(need)), every = need && !m.money ? Math.floor(1 / need) : 0; // every: one piece in this many days is enough
     return '<div class="tp-hero"><div class="pf-kpi tp-main"><div class="big">' + pct + '%</div><div class="msg"><b>' + head + '</b><span>' + sub + '</span></div></div>' +
@@ -212,12 +231,14 @@
     if (mode === 'category') renderCategories(people); else renderOverall(people, have);
   }
 
+  /** For a sum of categories: how many of their minimums are reached. */
+  function metText(t) { var n = t.mins - t.below.length; return !t.mins ? '' : t.mins === 1 ? (n ? '✓ Minimum reached' : 'Minimum not reached yet') : (n === t.mins ? '✓ ' : '') + 'Minimum reached in ' + n + ' of ' + t.mins + (last.seesAll && !who ? ' targets' : ' categories'); }
   function renderOverall(people, have) {
     var m = have.filter(function (x) { return x.key === metric; })[0], t = total(people, m.key), team = last.seesAll && !who, rows;
     if (team) {
-      rows = [{ name: 'Whole team', done: t.done, goal: t.goal, money: m.money, c: m.c, sum: true }];
-      last.people.forEach(function (p) { var x = total([p], m.key); if (x.goal) rows.push({ name: p.name, done: x.done, goal: x.goal, money: m.money, c: m.c }); });
-    } else rows = have.map(function (k) { var x = total(people, k.key); return { name: k.long, done: x.done, goal: x.goal, money: k.money, c: k.c }; });
+      rows = [{ name: 'Whole team', done: t.done, goal: t.goal, money: m.money, c: m.c, sum: true, minText: metText(t) }];
+      last.people.forEach(function (p) { var x = total([p], m.key); if (x.goal) rows.push({ name: p.name, done: x.done, goal: x.goal, money: m.money, c: m.c, minText: metText(x) }); });
+    } else rows = have.map(function (k) { var x = total(people, k.key); return { name: k.long, done: x.done, goal: x.goal, money: k.money, c: k.c, minText: metText(x) }; });
     var rest = team ? last.people.filter(function (p) { return !goalOf(p, m.key); }).map(function (p) { return p.name; }) : [], extra = add(people.map(function (p) { return p.extraPieces; }));
     $('tpOut').innerHTML = heroHtml(m, t) +
       '<div class="pf-card pf-wide" id="tpBars"><h4>Target and achievement' + (team ? ', person by person' : '') + '</h4><div class="sub">' + (team ? esc(m.long) + ', ' : '') + esc(monthName(last.month)) + '</div>' + barsHtml(rows) +
@@ -235,9 +256,9 @@
     people.forEach(function (p) {
       p.lines.forEach(function (l) {
         var k = l.name + (l.qty ? '|q' : '|v'), r = by[k];
-        if (!r) rows.push(r = by[k] = { name: l.name, done: 0, goal: 0, money: !l.qty, c: 'var(--s1)', tip: [], sold: {} });
+        if (!r) rows.push(r = by[k] = { name: l.name, done: 0, goal: 0, money: !l.qty, c: 'var(--s1)', tip: [], sold: {}, min: 0, short: 0 });
         var f = fmt(r.money), done = l.qty ? l.doneQty : l.doneValue, goal = l.qty || l.value;
-        r.done += done; r.goal += goal;
+        r.done += done; r.goal += goal; r.min += l.min; r.short += shortOf(l);
         l.sold.forEach(function (x) { r.sold[x.name] = (r.sold[x.name] || 0) + (l.qty ? x.qty : x.value); });
         if (people.length > 1) r.tip.push(p.name + ': ' + f(done) + ' of ' + f(goal));
       });
