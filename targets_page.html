@@ -1,0 +1,293 @@
+<!--
+  Targets -- target against achievement, with graphs (1 Jan 2027, Hari). A tab on
+  the beta CRE page (railTargets / view-targets in cre_beta.html), pulled in after
+  cre_perf.html, whose card styles it uses. Server side: getTargetPage in
+  SalesTargets.js. The sales head sees the team and each person; a CRE sees only
+  their own figures. The tab shows for anyone in a sales team, which the target
+  strip's start-up call tells (icf-target), so it adds no call to the page load.
+
+  Every bar is drawn as a share of its own target, so the dashed target line sits
+  in the same place on each row and the lighter part is the gap. Colours: the same
+  two validated series colours as My performance.
+-->
+<style>
+  #view-targets { --s1: #5aa83f; --s2: #4f8fe6; } [data-theme="light"] #view-targets { --s1: #3f8f3a; --s2: #2a64c8; }
+  .tp-acts { display: flex; gap: 8px; margin-left: auto; flex: none; }
+  .tp-hero { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .tp-main { display: flex; align-items: center; gap: 16px; }
+  .tp-main .big { font-size: 42px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+  .tp-main .msg b { display: block; font-size: 14px; } .tp-main .msg span { font-size: 12.5px; color: var(--text-2); }
+  .tp-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 4px; font-size: 12px; color: var(--text-2); }
+  .tp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .tp-legend i { width: 14px; height: 10px; border-radius: 2px; display: inline-block; } .tp-legend i.v { width: 0; height: 14px; border-radius: 0; }
+  .tp-legend i.tgt { border-left: 1.5px dashed var(--text-2); } .tp-legend i.pace { border-left: 2px solid var(--text); height: 8px; }
+  .tp-rows { position: relative; margin-top: 8px; }
+  .tp-row { display: grid; grid-template-columns: minmax(110px, 210px) minmax(0, 1fr) 150px; gap: 14px; align-items: center; padding: 7px 0; border-radius: 6px; outline-offset: 2px; }
+  .tp-row:hover { background: var(--surface-2); }
+  .tp-row .n { font-size: 13px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; } .tp-row.sum { border-bottom: 1px solid var(--border); margin-bottom: 4px; padding-bottom: 11px; }
+  .tp-row .n small { display: block; font-weight: 400; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .tp-plot { position: relative; height: 30px; }
+  .tp-gap, .tp-done { position: absolute; top: 7px; height: 16px; left: 0; border-radius: 0 4px 4px 0; }
+  .tp-gap { background: color-mix(in srgb, var(--c) 20%, var(--surface)); } .tp-done { background: var(--c); transition: width .4s ease; }
+  .tp-done.part { box-shadow: 2px 0 0 var(--surface); }
+  .tp-tgt { position: absolute; top: 0; bottom: 0; border-left: 1.5px dashed var(--text-2); }
+  .tp-pace { position: absolute; top: 3px; height: 24px; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
+  .tp-row .d { font-size: 13px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; } .tp-row .d small { display: block; font-weight: 400; font-size: 12px; color: var(--text-2); }
+  .tp-svg { display: block; width: 100%; margin-top: 6px; } .tp-svg text { font-size: 11px; fill: var(--text-2); font-variant-numeric: tabular-nums; } .tp-svg .grid { stroke: var(--border); }
+  .tp-tab { margin-top: 10px; font-size: 12.5px; } .tp-tab summary { cursor: pointer; color: var(--text-2); } .tp-tab div { max-height: 260px; overflow: auto; margin-top: 6px; }
+  .tp-tab table { border-collapse: collapse; font-variant-numeric: tabular-nums; } .tp-tab th, .tp-tab td { text-align: right; padding: 4px 16px 4px 0; border-bottom: 1px solid var(--border); } .tp-tab th { color: var(--text-2); font-weight: 600; }
+  @media (max-width: 1000px) { .tp-hero { grid-template-columns: repeat(3, minmax(0, 1fr)); } .tp-hero .tp-main { grid-column: 1 / -1; } }
+  @media (max-width: 760px) { .tp-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; } .tp-row .tp-plot { grid-column: 1 / -1; grid-row: 2; } .tp-hero .pf-kpi { padding: 12px; } .tp-hero .pf-kpi .v { font-size: 19px; } }
+</style>
+<script>
+(function () {
+  'use strict';
+  var C = window.ICF_CRE;
+  if (!C) return;
+  var $ = C.$, esc = C.esc, view = $('view-targets'), rail = $('railTargets');
+  if (!view || !rail) return;
+  var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var AUTO_MS = 30 * 60000;
+
+  view.innerHTML =
+    '<div class="page-head"><div><h1 class="page-title" id="tpTitle">My targets</h1><div class="page-sub" id="tpSub">Target against what has been achieved.</div></div>' +
+      '<div class="tp-acts"><button class="btn sm" type="button" id="tpRefresh">↻ Refresh</button></div></div>' +
+    '<div class="pf-controls"><select class="inp tb-select" id="tpHead" title="Sales head" style="display:none;"></select><select class="inp tb-select" id="tpMonth" title="Month"></select>' +
+      '<select class="inp tb-select" id="tpWho" title="Whose targets" style="display:none;"></select>' +
+      '<div class="pf-seg" id="tpMode"><button type="button" data-m="all" class="on">Overall</button><button type="button" data-m="product">By product</button></div>' +
+      '<div class="pf-seg" id="tpMetric"></div><span class="pf-period" id="tpAsOf"></span></div>' +
+    '<div class="err" id="tpErr"></div><div id="tpOut"><div class="loading">Loading the targets…</div></div>';
+
+  var last = null, seq = 0, loadedAt = 0, month = '', who = '', mode = 'all', metric = '', wantOpen = false;
+  // The four things a target can be set on. Blue is money collected, as on My performance.
+  var METRICS = [
+    { key: 'pieces', name: 'Products', long: 'Products sold', money: false, c: 'var(--s1)' },
+    { key: 'pvalue', name: 'Product value', long: 'Value of products with a ₹ target', money: true, c: 'var(--s1)' },
+    { key: 'value', name: 'Order value', long: 'Order value', money: true, c: 'var(--s1)' },
+    { key: 'collect', name: 'Money collected', long: 'Money collected', money: true, c: 'var(--s2)' }];
+
+  function num(n) { return Math.round(n).toLocaleString('en-IN'); }
+  function fmt(money) { return function (n) { return (money ? '₹' : '') + num(n); }; }
+  function short(n, money) {
+    var a = Math.abs(n), s = a >= 1e7 ? +(n / 1e7).toFixed(1) + ' Cr' : a >= 1e5 ? +(n / 1e5).toFixed(1) + ' L' : a >= 1e4 ? +(n / 1e3).toFixed(1) + 'k' : num(n);
+    return (money ? '₹' : '') + s;
+  }
+  function monthName(m) { return MON[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
+  function add(list) { return list.reduce(function (a, b) { return a + b; }, 0); }
+
+  function goalOf(p, key) {
+    if (key === 'value' || key === 'collect') return p.goal[key];
+    return add(p.lines.map(function (l) { return key === 'pieces' ? l.qty : l.qty ? 0 : l.value; }));
+  }
+  /** { goal, done, daily } of one metric for some people together. */
+  function total(people, key) {
+    var daily = last.people[0].daily[key].map(function (_, i) { return add(people.map(function (p) { return p.daily[key][i]; })); });
+    return { goal: add(people.map(function (p) { return goalOf(p, key); })), done: add(daily), daily: daily };
+  }
+  function shown() { return who ? last.people.filter(function (p) { return p.code === who; }) : last.people; }
+  function paceOf(goal) { return goal * last.daysDone / last.days; }
+
+  // ---------------- bars ----------------
+  /** rows = [{ name, done, goal, money, c, sum, tip }] */
+  function barsHtml(rows) {
+    var top = Math.min(1.5, rows.reduce(function (m, r) { return Math.max(m, r.done / r.goal); }, 1)) * 1.02, pace = last.current && last.daysDone ? last.daysDone / last.days : 0;
+    function at(share) { return (Math.min(share, top) / top * 100).toFixed(2) + '%'; }
+    return '<div class="tp-legend"><span><i style="background:' + rows[0].c + '"></i>Achieved</span><span><i style="background:color-mix(in srgb, ' + rows[0].c + ' 20%, var(--surface))"></i>Still to go</span>' +
+      '<span><i class="v tgt"></i>Target</span>' + (pace ? '<span><i class="v pace"></i>Where an even pace would be by now</span>' : '') + '</div><div class="tp-rows">' +
+      rows.map(function (r, i) {
+        var f = fmt(r.money), share = r.done / r.goal, met = r.done >= r.goal, gap = Math.abs(r.goal - r.done), word = met ? (gap ? f(gap) + ' over' : 'Target met') : f(gap) + ' to go';
+        return '<div class="tp-row' + (r.sum ? ' sum' : '') + '" style="--c:' + r.c + '" tabindex="0" data-i="' + i + '" aria-label="' + esc(r.name + ': ' + f(r.done) + ' of ' + f(r.goal) + ', ' + word) + '">' +
+          '<div class="n">' + esc(r.name) + '<small>' + f(r.done) + ' of ' + f(r.goal) + '</small></div>' +
+          '<div class="tp-plot">' + (met ? '' : '<div class="tp-gap" style="width:' + at(1) + '"></div>') + (r.done ? '<div class="tp-done' + (met ? '' : ' part') + '" style="width:' + at(share) + '"></div>' : '') +
+            '<div class="tp-tgt" style="left:' + at(1) + '"></div>' + (pace ? '<div class="tp-pace" style="left:' + at(pace) + '"></div>' : '') + '</div>' +
+          '<div class="d">' + (met ? '✓ ' : '') + word + '<small>' + Math.floor(share * 100) + '% of target</small></div></div>';
+      }).join('') + '</div><div class="pf-tip"></div>';
+  }
+  function wireBars(card, rows) {
+    var tip = card.querySelector('.pf-tip');
+    C.each(card.querySelectorAll('.tp-row'), function (el) {
+      var r = rows[Number(el.getAttribute('data-i'))], f = fmt(r.money), pace = paceOf(r.goal), diff = r.done - pace;
+      function open() {
+        tip.innerHTML = '<b>' + esc(r.name) + '</b><br>Achieved ' + f(r.done) + '<br>Target ' + f(r.goal) + (last.current && last.daysDone ? '<br>Even pace by now ' + f(pace) + ' (' + f(Math.abs(diff)) + (diff >= 0 ? ' ahead)' : ' behind)') : '') +
+          (r.tip || []).map(function (t) { return '<br>' + esc(t); }).join('');
+        tip.style.display = 'block';
+        var a = el.getBoundingClientRect(), b = card.getBoundingClientRect();
+        tip.style.left = Math.max(8, Math.min(b.width - tip.offsetWidth - 8, b.width / 2 - tip.offsetWidth / 2)) + 'px';
+        tip.style.top = (a.bottom - b.top + 2) + 'px';
+      }
+      function shut() { tip.style.display = 'none'; }
+      el.addEventListener('mouseenter', open); el.addEventListener('focus', open);
+      el.addEventListener('mouseleave', shut); el.addEventListener('blur', shut);
+    });
+  }
+
+  // ---------------- headline ----------------
+  function heroHtml(m, t) {
+    var f = fmt(m.money), left = last.days - last.daysDone, pct = Math.floor(t.done / t.goal * 100), togo = t.goal - t.done, own = !last.seesAll, head, sub;
+    var diff = t.done - paceOf(t.goal), need = togo > 0 && last.current ? togo / left : 0, mine = own ? 'You’re' : who ? esc(shown()[0].name) + ' is' : 'The team is';
+    if (togo <= 0) { head = 'Target reached!'; sub = togo < 0 ? f(-togo) + ' over the target. Everything from here is extra.' : 'Everything from here is extra.'; }
+    else if (!last.current) { head = last.daysDone ? 'The month ended ' + f(togo) + ' short' : 'This month hasn’t started yet'; sub = last.daysDone ? f(t.done) + ' of ' + f(t.goal) + ' achieved.' : 'The target is ' + f(t.goal) + '.'; }
+    else if (!last.daysDone) { head = t.done ? 'Off to a start on day one' : 'A fresh month'; sub = f(togo) + ' to go, with the whole month ahead.'; }
+    else if (diff >= 0) { head = mine + ' ahead of pace'; sub = (Math.round(diff) ? f(diff) + ' more than an even pace would have by now.' : 'Right where an even pace would be.') + ' Keep it going.'; }
+    else if (pct >= 80) { head = 'Nearly there'; sub = 'Only ' + f(togo) + ' left to reach the target.'; }
+    else { head = f(togo) + ' to go'; sub = (!m.money && need <= 0.5 ? 'One every ' + Math.floor(1 / need) + ' days' : 'About ' + f(Math.ceil(need)) + ' a day') + ' from today reaches the target.'; }
+    function tile(l, v, d) { return '<div class="pf-kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>'; }
+    var perDay = m.money ? short(Math.ceil(need), true) : num(Math.ceil(need)), every = need && !m.money ? Math.floor(1 / need) : 0; // every: one piece in this many days is enough
+    return '<div class="tp-hero"><div class="pf-kpi tp-main"><div class="big">' + pct + '%</div><div class="msg"><b>' + head + '</b><span>' + sub + '</span></div></div>' +
+      tile('Achieved', short(t.done, m.money), 'of ' + short(t.goal, m.money)) +
+      tile(togo > 0 ? 'Still to go' : 'Over the target', short(Math.abs(togo), m.money), esc(m.long)) +
+      (last.current && togo > 0 ? tile(every > 1 ? 'Needed' : 'Needed each day', every > 1 ? '1' : perDay, every > 1 ? 'about every ' + every + ' days' : left + (left === 1 ? ' day' : ' days') + ' left, with today')
+        : tile('Days left', last.current ? left : last.daysDone ? '0' : last.days, last.current ? 'today included' : last.daysDone ? 'month over' : 'not started')) + '</div>';
+  }
+
+  // ---------------- running total against an even pace ----------------
+  function niceStep(max) { var p = Math.pow(10, Math.floor(Math.log(max / 4) / Math.LN10)), s = max / 4 / p; return Math.max(1, (s <= 1 ? 1 : s <= 2 ? 2 : s <= 5 ? 5 : 10) * p); }
+  function lineHtml(m, t, W) {
+    var n = last.days, upto = last.current ? last.daysDone + 1 : last.daysDone, run = 0, pts = [];
+    for (var i = 0; i < upto; i++) { run += t.daily[i]; pts.push(run); }
+    var H = 250, L = 52, R = 74, T = 14, B = 26, step = niceStep(Math.max(t.goal, run)), top = Math.ceil(Math.max(t.goal, run) / step) * step;
+    function x(d) { return L + (W - L - R) * d / n; } // d = days gone: 0 is the start of the 1st
+    function y(v) { return T + (H - T - B) * (1 - v / top); }
+    var s = '<svg class="tp-svg" viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="' + esc(m.long + ' day by day against an even pace to the target') + '">', c = m.c;
+    for (var v = 0; v <= top + step / 2; v += step) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 7) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + short(v, m.money) + '</text>';
+    var every = W < 520 ? 7 : 3;
+    for (var d = 1; d <= n; d += every) s += '<text x="' + x(d) + '" y="' + (H - 8) + '" text-anchor="middle">' + d + '</text>';
+    s += '<line x1="' + x(0) + '" y1="' + y(0) + '" x2="' + x(n) + '" y2="' + y(t.goal) + '" stroke="var(--text-2)" stroke-width="1.5" stroke-dasharray="6 4"/>' +
+      '<text x="' + (x(n) + 7) + '" y="' + (y(t.goal) + 4) + '">Target ' + short(t.goal, m.money) + '</text>';
+    if (pts.length) {
+      var path = 'M' + x(0) + ' ' + y(0) + pts.map(function (p, i) { return 'L' + x(i + 1).toFixed(1) + ' ' + y(p).toFixed(1); }).join('');
+      s += '<path d="' + path + 'L' + x(pts.length) + ' ' + y(0) + 'Z" fill="' + c + '" opacity="0.1"/><path d="' + path + '" fill="none" stroke="' + c + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+        '<circle cx="' + x(pts.length) + '" cy="' + y(run) + '" r="4.5" fill="' + c + '" stroke="var(--surface)" stroke-width="2"/>';
+      if (pts.length < n - 2) s += '<text x="' + (x(pts.length) + 9) + '" y="' + (y(run) - 7) + '" style="font-weight:700;fill:var(--text)">' + short(run, m.money) + '</text>';
+    }
+    s += '<line class="tp-x" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--text-3)" style="display:none"/><rect x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent" class="tp-hit"/></svg>';
+    lineHtml.ctx = { n: n, L: L, R: R, W: W, x: x, pts: pts, t: t, m: m };
+    return s;
+  }
+  function wireLine(card) {
+    var k = lineHtml.ctx, hit = card.querySelector('.tp-hit'), bar = card.querySelector('.tp-x'), tip = card.querySelector('.pf-tip'), svg = card.querySelector('svg');
+    if (!hit) return;
+    hit.addEventListener('mousemove', function (e) {
+      var b = svg.getBoundingClientRect(), cb = card.getBoundingClientRect(), px = (e.clientX - b.left) * k.W / b.width;
+      var d = Math.max(1, Math.min(k.n, Math.round((px - k.L) / (k.W - k.L - k.R) * k.n))), f = fmt(k.m.money);
+      bar.setAttribute('x1', k.x(d)); bar.setAttribute('x2', k.x(d)); bar.style.display = '';
+      tip.innerHTML = '<b>' + d + ' ' + MON[Number(last.month.slice(5)) - 1].slice(0, 3) + '</b>' + (k.pts[d - 1] !== undefined ? '<br>Achieved so far ' + f(k.pts[d - 1]) + '<br>That day ' + f(k.t.daily[d - 1]) : '') + '<br>Even pace ' + f(k.t.goal * d / k.n);
+      tip.style.display = 'block';
+      var at = k.x(d) / k.W * b.width + b.left - cb.left;
+      tip.style.left = (at + tip.offsetWidth + 20 > cb.width ? at - tip.offsetWidth - 10 : at + 10) + 'px'; tip.style.top = (e.clientY - cb.top - 20) + 'px';
+    });
+    hit.addEventListener('mouseleave', function () { bar.style.display = 'none'; tip.style.display = 'none'; });
+  }
+  function tableHtml(m, t) {
+    var f = fmt(m.money), run = 0, upto = last.current ? last.daysDone + 1 : last.daysDone, h = '';
+    for (var i = 0; i < upto; i++) { run += t.daily[i]; h += '<tr><td>' + (i + 1) + '</td><td>' + f(t.daily[i]) + '</td><td>' + f(run) + '</td><td>' + f(t.goal * (i + 1) / last.days) + '</td></tr>'; }
+    return h ? '<details class="tp-tab"><summary>Show as a table</summary><div><table><tr><th>Day</th><th>That day</th><th>So far</th><th>Even pace</th></tr>' + h + '</table></div></details>' : '';
+  }
+
+  // ---------------- page ----------------
+  function render() {
+    var d = last, people, have, names = d.people.map(function (p) { return p.code; });
+    if (who && names.indexOf(who) === -1) who = '';
+    people = shown();
+    $('tpTitle').textContent = !d.seesAll ? 'My targets' : who ? people[0].name + '’s targets' : 'Team targets';
+    $('tpSub').textContent = d.seesAll ? 'Target against achievement for each person, and how far there is to go.' : 'What you’ve achieved against your target, and how far there is to go.';
+    $('tpMonth').innerHTML = d.months.map(function (m) { return '<option value="' + m + '">' + monthName(m) + '</option>'; }).join(''); $('tpMonth').value = d.month;
+    $('tpHead').style.display = d.heads.length > 1 ? '' : 'none';
+    $('tpHead').innerHTML = d.heads.map(function (h) { return '<option value="' + esc(h.code) + '">' + esc(h.name) + '</option>'; }).join(''); $('tpHead').value = d.head.code;
+    $('tpWho').style.display = d.seesAll ? '' : 'none';
+    $('tpWho').innerHTML = '<option value="">Whole team</option>' + d.people.map(function (p) { return '<option value="' + esc(p.code) + '">' + esc(p.name) + '</option>'; }).join(''); $('tpWho').value = who;
+    $('tpAsOf').textContent = 'updated ' + d.asOf;
+    C.each($('tpMode').children, function (b) { b.classList.toggle('on', b.getAttribute('data-m') === mode); });
+
+    have = METRICS.filter(function (m) { return total(people, m.key).goal > 0; });
+    if (!have.some(function (m) { return m.key === metric; })) metric = have.length ? have[0].key : '';
+    $('tpMetric').style.display = mode === 'all' && have.length > 1 ? '' : 'none';
+    $('tpMetric').innerHTML = have.map(function (m) { return '<button type="button" data-k="' + m.key + '" class="' + (m.key === metric ? 'on' : '') + '">' + m.name + '</button>'; }).join('');
+    if (!have.length) {
+      $('tpOut').innerHTML = '<div class="pf-card"><div class="pf-empty">' + (who ? esc(people[0].name) + ' has no target for ' : d.seesAll ? 'No targets have been committed for ' : 'You have no target yet for ') + esc(monthName(d.month)) + '.' + (d.seesAll && !d.committed ? ' Set them on My team.' : '') + '</div></div>';
+      return;
+    }
+    if (mode === 'product') renderProducts(people); else renderOverall(people, have);
+  }
+
+  function renderOverall(people, have) {
+    var m = have.filter(function (x) { return x.key === metric; })[0], t = total(people, m.key), team = last.seesAll && !who, rows;
+    if (team) {
+      rows = [{ name: 'Whole team', done: t.done, goal: t.goal, money: m.money, c: m.c, sum: true }];
+      last.people.forEach(function (p) { var x = total([p], m.key); if (x.goal) rows.push({ name: p.name, done: x.done, goal: x.goal, money: m.money, c: m.c }); });
+    } else rows = have.map(function (k) { var x = total(people, k.key); return { name: k.long, done: x.done, goal: x.goal, money: k.money, c: k.c }; });
+    var rest = team ? last.people.filter(function (p) { return !goalOf(p, m.key); }).map(function (p) { return p.name; }) : [], extra = add(people.map(function (p) { return p.extraPieces; }));
+    $('tpOut').innerHTML = heroHtml(m, t) +
+      '<div class="pf-card pf-wide" id="tpBars"><h4>Target and achievement' + (team ? ', person by person' : '') + '</h4><div class="sub">' + (team ? esc(m.long) + ', ' : '') + esc(monthName(last.month)) + '</div>' + barsHtml(rows) +
+        (rest.length ? '<div class="pf-note">No target on this for ' + esc(rest.join(' and ')) + '.' + (m.key === 'value' || m.key === 'collect' ? ' Their figures still count towards the whole team.' : '') + '</div>' : '') +
+        (extra && (!team || m.key === 'pieces') ? '<div class="pf-note">' + num(extra) + (extra === 1 ? ' piece' : ' pieces') + ' of other products sold as well, on top of the products with a target.</div>' : '') + '</div>' +
+      '<div class="pf-card pf-wide" id="tpLine"><h4>How the month is going</h4><div class="sub">' + esc(m.long) + ', adding up day by day</div>' +
+        '<div class="tp-legend"><span><i style="height:2px;background:' + m.c + '"></i>Achieved so far</span><span><i style="height:0;border-top:1.5px dashed var(--text-2);border-radius:0"></i>Even pace to the target</span></div>' +
+        '<div id="tpPlot"></div>' + tableHtml(m, t) + '<div class="pf-tip"></div></div>';
+    $('tpPlot').innerHTML = lineHtml(m, t, Math.max(300, $('tpPlot').clientWidth || 900));
+    wireBars($('tpBars'), rows); wireLine($('tpLine'));
+  }
+
+  function renderProducts(people) {
+    var by = {}, rows = [];
+    people.forEach(function (p) {
+      p.lines.forEach(function (l) {
+        var k = l.product + (l.qty ? '|q' : '|v'), r = by[k];
+        if (!r) rows.push(r = by[k] = { name: l.product, done: 0, goal: 0, money: !l.qty, c: 'var(--s1)', tip: [] });
+        var f = fmt(r.money), done = l.qty ? l.doneQty : l.doneValue, goal = l.qty || l.value;
+        r.done += done; r.goal += goal;
+        if (people.length > 1) r.tip.push(p.name + ': ' + f(done) + ' of ' + f(goal));
+      });
+    });
+    if (!rows.length) { $('tpOut').innerHTML = '<div class="pf-card"><div class="pf-empty">No product targets for ' + esc(monthName(last.month)) + ', only overall amounts.</div></div>'; return; }
+    rows.sort(function (a, b) { return a.done / a.goal - b.done / b.goal || b.goal - a.goal; });
+    var met = rows.filter(function (r) { return r.done >= r.goal; }).length;
+    $('tpOut').innerHTML = '<div class="pf-card pf-wide" id="tpBars"><h4>Target and achievement, product by product</h4><div class="sub">' + esc(monthName(last.month)) + ' · ' + met + ' of ' + rows.length + (rows.length === 1 ? ' product' : ' products') + ' at target · furthest from target first</div>' + barsHtml(rows) +
+      (rows.some(function (r) { return r.money; }) ? '<div class="pf-note">When an order has several products, its value is shared out by quantity and usual price, so ₹ figures for a product are estimates.</div>' : '') + '</div>';
+    wireBars($('tpBars'), rows);
+  }
+
+  /** how: 'refresh' = the button (it has its own spinner), 'auto' = in the background, otherwise dim the old figures. */
+  function load(how) {
+    var s = ++seq;
+    if (last && !how) $('tpOut').style.opacity = '0.55';
+    authRun()
+      .withSuccessHandler(function (d) { if (s !== seq) return; last = d; month = d.month; loadedAt = Date.now(); $('tpOut').style.opacity = ''; C.hideEl($('tpErr')); render(); })
+      .withFailureHandler(function (e) {
+        if (s !== seq) return;
+        $('tpOut').style.opacity = '';
+        if (how === 'auto' && last) { loadedAt = Date.now(); return; }
+        if (!last) $('tpOut').innerHTML = '';
+        C.showErr($('tpErr'), C.errText(e));
+      })
+      .getTargetPage({ month: month, headCode: $('tpHead').value || '' });
+  }
+  $('tpRefresh').addEventListener('click', function () { load('refresh'); }); // the spinner comes from refresh_spinner.html
+  $('tpMonth').addEventListener('change', function () { month = this.value; load(); });
+  $('tpHead').addEventListener('change', function () { who = ''; load(); });
+  $('tpWho').addEventListener('change', function () { who = this.value; render(); });
+  $('tpMode').addEventListener('click', function (e) { var m = e.target.getAttribute('data-m'); if (m && last) { mode = m; render(); } });
+  $('tpMetric').addEventListener('click', function (e) { var k = e.target.getAttribute('data-k'); if (k && last) { metric = k; render(); } });
+  rail.addEventListener('click', function () { load('auto'); });
+
+  function reset() {
+    seq++; last = null; month = ''; who = ''; mode = 'all'; metric = ''; rail.style.display = 'none'; $('tpHead').innerHTML = ''; $('tpAsOf').textContent = '';
+    C.hideEl($('tpErr')); $('tpOut').style.opacity = ''; $('tpOut').innerHTML = '<div class="loading">Loading the targets…</div>';
+  }
+  document.addEventListener('icf-signed-in', function () { reset(); if (view.classList.contains('show')) C.go('orders'); });
+  // The target strip's reply says whether this person is in a sales team.
+  document.addEventListener('icf-target', function (e) {
+    rail.style.display = e.detail && e.detail.team ? '' : 'none';
+    if (wantOpen && e.detail && e.detail.team) rail.click();
+    wantOpen = false;
+  });
+  // ?open=targets, the link on the classic page's strip.
+  try { google.script.url.getLocation(function (loc) { if (!loc.parameter || loc.parameter.open !== 'targets') return; if (rail.style.display === 'none') wantOpen = true; else rail.click(); }); } catch (e) {}
+  var rsT = null;
+  window.addEventListener('resize', function () { if (!last || !view.classList.contains('show')) return; clearTimeout(rsT); rsT = setTimeout(function () { if (last) render(); }, 200); });
+  var prevReload = window.ICF_RELOAD;
+  window.ICF_RELOAD = function () { if (prevReload) prevReload(); if (last && view.classList.contains('show') && Date.now() - loadedAt >= AUTO_MS) load('auto'); };
+  var prevClear = window.ICF_CLEAR;
+  window.ICF_CLEAR = function () { if (prevClear) prevClear(); reset(); };
+})();
+</script>
