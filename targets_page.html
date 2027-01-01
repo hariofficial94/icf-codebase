@@ -130,13 +130,13 @@
     else if (!last.daysDone) { head = t.done ? 'Off to a start on day one' : 'A fresh month'; sub = f(togo) + ' to go, with the whole month ahead.'; }
     else if (diff >= 0) { head = mine + ' ahead of pace'; sub = (Math.round(diff) ? f(diff) + ' more than an even pace would have by now.' : 'Right where an even pace would be.') + ' Keep it going.'; }
     else if (pct >= 80) { head = 'Nearly there'; sub = 'Only ' + f(togo) + ' left to reach the target.'; }
-    else { head = f(togo) + ' to go'; sub = 'About ' + (m.money ? f(Math.ceil(need)) : num(Math.ceil(need))) + ' a day from today reaches the target.'; }
+    else { head = f(togo) + ' to go'; sub = (!m.money && need <= 0.5 ? 'One every ' + Math.floor(1 / need) + ' days' : 'About ' + f(Math.ceil(need)) + ' a day') + ' from today reaches the target.'; }
     function tile(l, v, d) { return '<div class="pf-kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="d">' + d + '</div></div>'; }
-    var perDay = !need ? '–' : m.money ? short(Math.ceil(need), true) : need < 1 ? '1' : num(Math.ceil(need));
+    var perDay = m.money ? short(Math.ceil(need), true) : num(Math.ceil(need)), every = need && !m.money ? Math.floor(1 / need) : 0; // every: one piece in this many days is enough
     return '<div class="tp-hero"><div class="pf-kpi tp-main"><div class="big">' + pct + '%</div><div class="msg"><b>' + head + '</b><span>' + sub + '</span></div></div>' +
       tile('Achieved', short(t.done, m.money), 'of ' + short(t.goal, m.money)) +
       tile(togo > 0 ? 'Still to go' : 'Over the target', short(Math.abs(togo), m.money), esc(m.long)) +
-      (last.current && togo > 0 ? tile(need && need < 1 && !m.money ? 'Needed' : 'Needed each day', need && need < 1 && !m.money ? '1' : perDay, need && need < 1 && !m.money ? 'about every ' + Math.floor(1 / need) + ' days' : left + (left === 1 ? ' day' : ' days') + ' left, with today')
+      (last.current && togo > 0 ? tile(every > 1 ? 'Needed' : 'Needed each day', every > 1 ? '1' : perDay, every > 1 ? 'about every ' + every + ' days' : left + (left === 1 ? ' day' : ' days') + ' left, with today')
         : tile('Days left', last.current ? left : last.daysDone ? '0' : last.days, last.current ? 'today included' : last.daysDone ? 'month over' : 'not started')) + '</div>';
   }
 
