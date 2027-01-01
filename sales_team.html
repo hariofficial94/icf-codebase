@@ -55,11 +55,13 @@
 
   view.innerHTML =
     '<div class="page-head"><div><h1 class="page-title">My team</h1>' +
-      '<div class="page-sub" id="tmSub">Sales, money and what needs attention, person by person.</div></div></div>' +
+      '<div class="page-sub" id="tmSub">Sales, money and what needs attention, person by person.</div></div>' +
+      '<div class="pf-acts"><button class="btn sm" type="button" id="tmRefresh">↻ Refresh</button></div></div>' +
     '<div class="pf-controls"><select class="inp tb-select" id="tmHead" style="display:none;" title="Sales head"></select>' +
       '<select class="inp tb-select" id="tmMonth" title="Month"></select><span class="pf-period" id="tmAsOf"></span></div>' +
     '<div class="err" id="tmErr"></div><div id="tmOut"><div class="loading">Loading your team…</div></div>';
 
+  var loadedAt = 0, AUTO_MS = 30 * 60000; // the page fetches again by itself every 30 minutes
   var last = null, seq = 0, month = '', openList = '', panel = '', draft = null, note = '', span = 'month';
 
   function inr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
@@ -226,18 +228,21 @@
     $('tmAsOf').textContent = 'updated ' + d.asOf;
     $('tmOut').innerHTML = targetCard(d) + '<div class="tm-people">' + d.people.map(function (p) { return personCard(d, p); }).join('') + '</div>' + detailCard(d) +
       '<div class="pf-note">Order value counts orders by the day they were logged, without cancelled ones. Collected is money Accounts verified; Flipkart settlements aren’t included. Product numbers count pieces, not orders. When an order has several products, its value is shared out by quantity and usual price, so product values on those orders are estimates.</div>';
+    $('tmRefresh').style.display = draft ? 'none' : ''; // not over a half-typed form
     if (draft) totals();
   }
 
-  function load() {
+  /** how: 'refresh' = the button (it has its own spinner), 'auto' = in the background, otherwise dim the old figures. */
+  function load(how) {
     var s = ++seq;
-    if (last) $('tmOut').style.opacity = '0.55';
+    if (last && !how) $('tmOut').style.opacity = '0.55';
     authRun()
-      .withSuccessHandler(function (d) { if (s !== seq) return; last = d; month = d.month; $('tmOut').style.opacity = ''; C.hideEl($('tmErr')); render(); })
-      .withFailureHandler(function (e) { if (s !== seq) return; $('tmOut').style.opacity = ''; if (!last) $('tmOut').innerHTML = ''; C.showErr($('tmErr'), C.errText(e)); })
+      .withSuccessHandler(function (d) { if (s !== seq || (how && draft)) return; loadedAt = Date.now(); last = d; month = d.month; $('tmOut').style.opacity = ''; C.hideEl($('tmErr')); render(); })
+      .withFailureHandler(function (e) { if (s !== seq) return; $('tmOut').style.opacity = ''; if (how === 'auto' && last) { loadedAt = Date.now(); return; } if (!last) $('tmOut').innerHTML = ''; C.showErr($('tmErr'), C.errText(e)); })
       .getSalesTeam({ month: month, headCode: $('tmHead').value || '' });
   }
 
+  $('tmRefresh').addEventListener('click', function () { if (!draft) load('refresh'); }); // the spinner comes from refresh_spinner.html
   $('tmMonth').addEventListener('change', function () { month = this.value; note = ''; closeForm(); load(); });
   $('tmHead').addEventListener('change', function () { note = ''; closeForm(); load(); });
   function closeForm() { openList = ''; panel = ''; draft = null; }
@@ -326,12 +331,12 @@
     $('tmOut').style.opacity = ''; $('tmOut').innerHTML = '<div class="loading">Loading your team…</div>';
   }
   document.addEventListener('icf-signed-in', function () { reset(); if (view.classList.contains('show')) C.go('orders'); loadInfo(); });
-  rail.addEventListener('click', function () { if (!draft) load(); });
+  rail.addEventListener('click', function () { if (!draft) load('auto'); });
   var prevReload = window.ICF_RELOAD;
   window.ICF_RELOAD = function () {
     if (prevReload) prevReload();
     loadInfo();
-    if (last && !draft && view.classList.contains('show')) load(); // never redraw over a half-typed form
+    if (last && !draft && view.classList.contains('show') && Date.now() - loadedAt >= AUTO_MS) load('auto'); // never redraw over a half-typed form
   };
   var prevClear = window.ICF_CLEAR;
   window.ICF_CLEAR = function () { if (prevClear) prevClear(); reset(); };
