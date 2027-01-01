@@ -1,7 +1,7 @@
 # Go-live: the sales head commits the monthly targets (29 Dec 2026)
 
 ## What changes
-- **My team tab (beta CRE page):** the sales head sets the month's targets: products down the side, people across, a number of pieces or an order value for each. An overall order value and collection per person can be added. This month and the next two can be set; past months are locked.
+- **My team tab (beta CRE page):** the sales head sets the month's targets: products down the side, people across, a number of pieces or an order value for each. An overall order value and collection per person can be added. This month and the next two can be set; past months are locked. *Add all products* (1 Jan 2027) lists every active product at once; remove one with its cross. Products without a number are left out.
 - **PDF to the director:** every commit is emailed as a PDF to each active Director with an email in the Staff tab, with a copy to the sales head if they have an email there. A revision shows the earlier totals next to the new ones. If the email can't be sent, the commitment is still saved, the page says so, and there is an *Email the PDF again* button.
 - **CREs:** each person sees their own target and progress at the top of the CRE page, in the classic and the beta layout, and in My performance.
 - **Admin page:** the target form is gone. The card only sets who reports to whom.

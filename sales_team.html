@@ -129,6 +129,13 @@
     if (!x.rows.length) x.rows.push(newRow());
     return x;
   }
+  /** Catalogue products that aren't in the form yet. */
+  function missing() {
+    function key(n) { return String(n).trim().toLowerCase().replace(/\s+/g, ' '); }
+    var have = {};
+    draft.rows.forEach(function (r) { have[key(r.product)] = true; });
+    return last.catalog.filter(function (n) { var k = key(n); if (!k || have[k]) return false; have[k] = true; return true; });
+  }
   function newRow() { return { product: '', m: 'qty', by: {} }; }
   function commitForm(d) {
     var names = d.catalog.slice();
@@ -144,12 +151,12 @@
           '<td class="m"><select class="inp" data-f="m" aria-label="Target in"><option value="qty">Number</option><option value="value"' + (r.m === 'value' ? ' selected' : '') + '>Value (₹)</option></select></td>' +
           cells('data-f="n"', r.by, r.product || 'Product') + '<td class="t" data-t="' + i + '"></td><td><button class="btn ghost sm" type="button" data-del="' + i + '" aria-label="Remove this product">✕</button></td></tr>';
       }).join('') +
-      '<tr><td colspan="' + (d.people.length + 4) + '"><button class="btn sm" type="button" id="tmAdd">Add a product</button>' + (!d.commit && d.lastCommit ? ' <button class="btn sm" type="button" id="tmLast">Start from last month’s</button>' : '') + '</td></tr>' +
+      '<tr><td colspan="' + (d.people.length + 4) + '"><button class="btn sm" type="button" id="tmAdd">Add a product</button>' + (missing().length ? ' <button class="btn sm" type="button" id="tmAll">Add all products</button>' : '') + (!d.commit && d.lastCommit ? ' <button class="btn sm" type="button" id="tmLast">Start from last month’s</button>' : '') + '</td></tr>' +
       '<tr class="sec"><td colspan="' + (d.people.length + 4) + '">Overall, if you also agree an amount</td></tr>' +
       '<tr><td colspan="2">Order value (₹)</td>' + cells('data-o="value"', draft.over.value, 'Order value') + '<td class="t" data-t="value"></td><td></td></tr>' +
       '<tr><td colspan="2">Money collected (₹)</td>' + cells('data-o="collect"', draft.over.collect, 'Money collected') + '<td class="t" data-t="collect"></td><td></td></tr>' +
       '</tbody></table></div><div class="err" id="tmErr2"></div>' +
-      '<div class="pf-note">' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
+      '<div class="pf-note">Products without a number are left out. ' + (who ? 'When you commit, ' + esc(who) + ' gets the list by email as a PDF, and each person sees their own numbers.' : 'No director has an email address in the Staff tab, so the PDF can’t be sent. Ask the admin to add one.') + '</div>' +
       '<div class="tm-btns" style="margin-top:12px;"><button class="btn primary sm" type="button" id="tmCommit">' + (who ? 'Commit and email the PDF' : 'Commit') + '</button><button class="btn ghost sm" type="button" id="tmCancel">Cancel</button></div>';
   }
   function totals() {
@@ -257,8 +264,17 @@
     if (b.id === 'tmEdit') { closeForm(); note = ''; draft = toDraft(last.commit); render(); }
     else if (b.id === 'tmCancel') { closeForm(); render(); }
     else if (b.id === 'tmAdd') { draft.rows.push(newRow()); render(); }
+    else if (b.id === 'tmAll') {
+      draft.rows = draft.rows.filter(function (r) { return r.product || Object.keys(r.by).some(function (c) { return String(r.by[c]).trim() !== ''; }); }) // the empty first row goes
+        .concat(missing().map(function (n) { var x = newRow(); x.product = n; return x; }));
+      render();
+    }
     else if (b.id === 'tmLast') { draft = toDraft(last.lastCommit); render(); }
-    else if (b.hasAttribute('data-del')) { draft.rows.splice(Number(b.getAttribute('data-del')), 1); render(); }
+    else if (b.hasAttribute('data-del')) { 
+      var left = view.querySelector('.tm-scroll').scrollLeft; // on a phone the cross is off to the right: stay there for the next one
+      draft.rows.splice(Number(b.getAttribute('data-del')), 1); render();
+      view.querySelector('.tm-scroll').scrollLeft = left;
+    }
     else if (b.id === 'tmCommit') commit(b);
     else if (b.id === 'tmMail') mailAgain(b);
     else if (b.hasAttribute('data-open')) C.openOrder(b.getAttribute('data-open'));
@@ -274,12 +290,11 @@
   });
 
   function commit(btn) {
-    // A name without a number, or a number without a name, is a slip, not something to drop quietly.
+    // A product nobody has a number for is left out; a number without a product is a slip.
     var bad = '', lines = [], codes = last.people.map(function (p) { return p.code; });
     draft.rows.forEach(function (r) {
       var given = codes.filter(function (c) { return String(r.by[c] || '').trim() !== ''; });
       if (!r.product && given.length) bad = 'Choose the product for every row that has a number.';
-      else if (r.product && !given.some(function (c) { return amount(r.by[c]) !== 0; })) bad = 'Give ' + r.product + ' a number for at least one person, or remove it.';
       given.forEach(function (c) { var l = { staffCode: c, product: r.product }; l[r.m] = r.by[c]; lines.push(l); });
     });
     if (bad) { C.showErr($('tmErr2'), bad); return; }
