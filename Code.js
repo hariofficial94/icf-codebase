@@ -545,6 +545,7 @@ function doGet(e) {
     'ops-beta': 'ops_beta', // Operations page, new layout on trial (14 Nov 2026) -- Flipkart lane on top; the classic Ops page is untouched
     'cre-beta': 'cre_beta', // CRE page, new layout on trial (Oct 2026) -- a separate file; the classic CRE page is untouched
     'accounts-beta': 'accounts_beta', // Accounts page, new layout on trial (13 Nov 2026) -- the classic Accounts page is untouched
+    'rental-beta': 'rental_beta', // Rentals page, new layout on trial (1 Jan 2027) -- a separate file; the classic Rentals page is untouched
     rental: 'rental'     // Rentals (Oct 2026) -- one page for CRE, Accounts, Ops and Ananthu; see Rental.js
   };
   var file = fileMap[page] || 'index';
@@ -562,6 +563,7 @@ function doGet(e) {
     'accounts-beta': 'ICF Accounts (Beta)',
     'dashboard-beta': 'ICF Dashboard (Beta)',
     'ops-beta': 'ICF Operations (Beta)',
+    'rental-beta': 'ICF Rentals (Beta)',
     rental: 'ICF Rentals'
   };
   // Evaluated as a template (not a plain file) so each page can pull in the
