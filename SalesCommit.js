@@ -74,11 +74,12 @@ function scCollected_(owned, a, b) {
   return sum;
 }
 
-/** The strip on the CRE page: this month's own target with progress, or { target: null }. */
+/** The strip on the CRE page: this month's own target with progress, or { target: null }. team = show the Targets tab. */
 function getMyTarget_() {
   var me = CURRENT_STAFF_, tz = Session.getScriptTimeZone(), staffMap = getStaffMap_(false), month = stThisMonth_();
   var t = me.role === 'CRE' ? scPersonal_(me.code, month, staffMap) : null;
-  if (!t) return { target: null }; // cheap for everyone without a target: the orders aren't read
+  var rt = stReportsTo_(staffMap), team = me.role !== 'CRE' ? Object.keys(rt).length > 0 : !!rt[me.code] || stTeamOf_(me.code, staffMap).length > 0;
+  if (!t) return { target: null, team: team }; // cheap for everyone without a target: the orders aren't read
   var a = cdDayStartMs_(month + '-01', tz), b = cdDayStartMs_(stMonthShift_(month, 1) + '-01', tz);
   var rows = opsReadOrders_().rows, owned = {};
   var sales = spSales_(rows, staffMap).filter(function (o) { return o.owner === me.code; });
@@ -90,7 +91,7 @@ function getMyTarget_() {
     t.doneCollect = scCollected_(owned, a, b);
   }
   t.daysLeft = Math.round((b - cdDayStartMs_(todayYmd_(), tz)) / 86400000); // today included
-  return { target: t };
+  return { target: t, team: team };
 }
 
 function scDirectors_(staffMap) {
@@ -250,6 +251,7 @@ function scHtml_(c, before, me, staffMap) {
 function salesCommitApiMap_() {
   return {
     getMyTarget:           { fn: getMyTarget_,           roles: ['CRE'] },
+    getTargetPage:         { fn: getTargetPage_,         roles: ['CRE'] }, // SalesTargets.js
     commitSalesTargets:    { fn: commitSalesTargets_,    roles: ['CRE'], log: 'Committed sales targets' },
     emailSalesCommitment:  { fn: emailSalesCommitment_,  roles: ['CRE'], log: 'Emailed sales commitment' }
   };

@@ -8,6 +8,8 @@
   .ts { max-width: 1180px; margin: 0 auto 16px; padding: 14px 16px; border-radius: 10px; background: var(--surface, #fff); border: 1px solid var(--border, #d5dbe0); color: var(--text, #222); }
   .ts-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; margin-bottom: 10px; }
   .ts-head b { font-size: 14px; } .ts-head span { font-size: 12px; color: var(--text-2, #595959); }
+  .ts-head b { margin-right: auto; }
+  .ts-more { border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--leaf-ink, #1F3864); text-decoration: none; cursor: pointer; } .ts-more:hover { text-decoration: underline; }
   .ts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 18px; }
   .ts-n { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ts-v { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2, #595959); font-variant-numeric: tabular-nums; margin: 2px 0 4px; }
@@ -31,16 +33,21 @@
   }
   function render(t) {
     if (!t) { box.innerHTML = ''; return; }
-    var h = t.lines.map(function (l) { return l.qty ? item(l.product, l.doneQty, l.qty, num) : item(l.product, l.doneValue, l.value, inr); }).join('');
-    if (t.value) h += item('Order value', t.doneValue, t.value, inr);
-    if (t.collect) h += item('Money collected', t.doneCollect, t.collect, inr);
+    var items = t.lines.map(function (l) { return l.qty ? item(l.product, l.doneQty, l.qty, num) : item(l.product, l.doneValue, l.value, inr); });
+    if (t.collect) items.unshift(item('Money collected', t.doneCollect, t.collect, inr));
+    if (t.value) items.unshift(item('Order value', t.doneValue, t.value, inr));
+    // A long product list would push the orders off the screen: the rest is on the Targets page.
+    var page = box.getAttribute('data-page'), rail = document.getElementById('railTargets'), more = Math.max(0, items.length - 4), label = more ? 'See all ' + items.length + ' with graphs' : 'See the graphs';
+    var h = (rail || page ? items.slice(0, 4) : items).join('');
+    var link = rail ? '<button type="button" class="ts-more">' + label + ' →</button>' : page ? '<a class="ts-more" href="' + esc(page) + '" target="_top">' + label + ' →</a>' : '';
     box.innerHTML = '<div class="ts"><div class="ts-head"><b>Your target for ' + MON[Number(t.month.slice(5)) - 1] + '</b><span>' + (t.isHead ? 'Your own part of the team commitment' : 'Set by ' + esc(t.headName)) + ' \u00B7 ' +
-      (t.daysLeft === 1 ? 'last day of the month' : t.daysLeft + ' days left, today included') + '</span></div><div class="ts-grid">' + h + '</div></div>';
+      (t.daysLeft === 1 ? 'last day of the month' : t.daysLeft + ' days left, today included') + '</span>' + link + '</div><div class="ts-grid">' + h + '</div></div>';
+    if (rail) box.querySelector('.ts-more').onclick = function () { rail.click(); };
   }
   function load() {
     var s = ++seq;
     at = Date.now();
-    authRun().withSuccessHandler(function (r) { if (s === seq) render(r && r.target); }).withFailureHandler(function () {}).getMyTarget();
+    authRun().withSuccessHandler(function (r) { if (s !== seq) return; render(r && r.target); document.dispatchEvent(new CustomEvent('icf-target', { detail: r })); }).withFailureHandler(function () {}).getMyTarget();
   }
   window.ICF_TARGET_RELOAD = load;
   document.addEventListener('icf-signed-in', function () { render(null); load(); });
