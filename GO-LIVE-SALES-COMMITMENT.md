@@ -7,6 +7,9 @@
 - **Admin page:** the target form is gone. The card only sets who reports to whom.
 - **Comparison:** also shows pieces sold.
 
+- **Committed numbers only go up (1 Jan 2027):** from the first commit until the month is over, no person's number and no team total can be reduced or removed. Adding products and raising numbers is allowed. The form asks for a second click before committing. To correct a real mistake, an admin edits the latest version's rows in the *Sales Commitments* tab.
+- **The commitment pane folds away:** it is closed when the page opens and opens for setting or increasing targets.
+
 ## Files
 - New: `SalesCommit.js`, `sales_target_strip.html`
 - Changed: `SalesTeam.js`, `SalesProducts.js`, `CreDash.js`, `sales_team.html`, `sales_team_admin.html`, `cre_perf.html`, `cre_beta.html`, `index.html`, `loading.html`
